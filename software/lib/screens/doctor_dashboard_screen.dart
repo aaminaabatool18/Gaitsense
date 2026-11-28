@@ -1,18 +1,969 @@
-import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
+import '../theme/app_theme.dart';
+import '../services/doctor_link_service.dart';
 
-class DoctorDashboardScreen extends StatelessWidget {
+class DoctorDashboardScreen extends StatefulWidget {
   const DoctorDashboardScreen({super.key});
 
   @override
+  State<DoctorDashboardScreen> createState() => _DoctorDashboardScreenState();
+}
+
+class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
+  int _index = 0;
+  final _service = DoctorLinkService();
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _patients;
+  late Stream<QuerySnapshot<Map<String, dynamic>>> _requests;
+  String? _selectedPatient;
+  String _tab = 'Overview';
+  String _search = '';
+  final Set<String> _busy = {};
+
+  late Future<Map<String, dynamic>?> _profile;
+  static const _labels = [
+    'Overview',
+    'My Patients',
+    'Connection Requests',
+    'Review Queue',
+    'Settings',
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _profile = _loadProfile();
+    _patients = _service.watchConnectedPatients();
+    _requests = _service.watchIncomingRequests();
+  }
+
+  Future<Map<String, dynamic>?> _loadProfile() async {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return null;
+    return (await FirebaseFirestore.instance
+            .collection('users')
+            .doc(user.uid)
+            .get())
+        .data();
+  }
+
+  void _select(int index) => setState(() {
+    _index = index;
+    _selectedPatient = null;
+    _tab = 'Overview';
+  });
+  Future<void> _signOut() async => FirebaseAuth.instance.signOut();
+
+  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('GaitSense Doctor')),
-      body: Center(
-        child: FilledButton(
-          onPressed: () => FirebaseAuth.instance.signOut(),
-          child: const Text('Sign Out'),
+    if (!kIsWeb) {
+      return Scaffold(
+        body: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text(
+                'Please use the GaitSense web portal for doctor access.',
+              ),
+              TextButton(onPressed: _signOut, child: const Text('Sign out')),
+            ],
+          ),
         ),
+      );
+    }
+    return FutureBuilder<Map<String, dynamic>?>(
+      future: _profile,
+      builder: (context, snapshot) {
+        final data = snapshot.data;
+        final rawName = data?['fullName'];
+        final name = rawName is String && rawName.trim().isNotEmpty
+            ? rawName.trim()
+            : 'Doctor';
+        final email = FirebaseAuth.instance.currentUser?.email ?? '';
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            if (constraints.maxWidth < 900 || constraints.maxHeight < 540) {
+              return Scaffold(
+                body: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.desktop_windows_outlined, size: 48),
+                        const SizedBox(height: 16),
+                        const Text(
+                          'Open the doctor portal in a larger browser window.',
+                          textAlign: TextAlign.center,
+                        ),
+                        TextButton(
+                          onPressed: _signOut,
+                          child: const Text('Sign out'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+            return Scaffold(
+              backgroundColor: AppColors.background,
+              body: Row(
+                children: [
+                  _DesktopSidebar(
+                    selectedIndex: _index,
+                    name: name,
+                    email: email,
+                    onSelect: _select,
+                    onSignOut: _signOut,
+                  ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        _TopBar(
+                          title: _labels[_index],
+                          desktop: true,
+                          onSignOut: _signOut,
+                        ),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 36,
+                              vertical: 30,
+                            ),
+                            child: Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  maxWidth: 1600,
+                                ),
+                                child: _page(name, email, snapshot),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _page(
+    String name,
+    String email,
+    AsyncSnapshot<Map<String, dynamic>?> snapshot,
+  ) {
+    if (_index == 4) {
+      switch (_index) {
+        case 4:
+          final data = snapshot.data;
+          final created = data?['createdAt'];
+          final date = created is Timestamp ? created.toDate().toLocal() : null;
+          return _section('My profile', 'Your GaitSense account information.', [
+            _DoctorCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (snapshot.connectionState == ConnectionState.waiting)
+                    const LinearProgressIndicator()
+                  else if (snapshot.hasError || data == null) ...[
+                    const Text(
+                      'Could not load your profile.',
+                      style: TextStyle(color: AppColors.error),
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          setState(() => _profile = _loadProfile()),
+                      child: const Text('Retry'),
+                    ),
+                  ] else ...[
+                    _detail('Full name', name),
+                    const Divider(height: 32),
+                    _detail('Email', email),
+                    const Divider(height: 32),
+                    _detail(
+                      'Account type',
+                      data['role']?.toString() ?? 'Unavailable',
+                    ),
+                    const Divider(height: 32),
+                    _detail(
+                      'Joined',
+                      date == null
+                          ? 'Unavailable'
+                          : '${date.day}/${date.month}/${date.year}',
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ]);
+        default:
+          return const SizedBox.shrink();
+      }
+    }
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: _patients,
+      builder: (context, patients) => StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _requests,
+        builder: (context, requests) {
+          if (patients.hasError || requests.hasError) {
+            debugPrint('Doctor links: ${patients.error} ${requests.error}');
+            return _section(
+              'Connection data unavailable',
+              'Unable to load patient connections.',
+              [
+                _DoctorCard(
+                  child: TextButton(
+                    onPressed: () => setState(() {
+                      _patients = _service.watchConnectedPatients();
+                      _requests = _service.watchIncomingRequests();
+                    }),
+                    child: const Text('Retry'),
+                  ),
+                ),
+              ],
+            );
+          }
+          if (!patients.hasData || !requests.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final accepted = patients.data!.docs;
+          final pending = requests.data!.docs;
+          if (_index == 1) {
+            final selected = accepted
+                .where((d) => d.id == _selectedPatient)
+                .toList();
+            if (_selectedPatient != null && selected.isNotEmpty) {
+              return _patientWorkspace(selected.first.data());
+            }
+            return _section(
+              'My patients',
+              'Open an individual patient workspace.',
+              [
+                TextField(
+                  onChanged: (v) =>
+                      setState(() => _search = v.trim().toLowerCase()),
+                  decoration: const InputDecoration(
+                    prefixIcon: Icon(Icons.search),
+                    hintText: 'Search patient name',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _DoctorCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'PATIENT DIRECTORY',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                      const Divider(height: 28),
+                      if (accepted.isEmpty)
+                        const _DoctorEmpty(
+                          icon: Icons.people_outline,
+                          title: 'No connected patients',
+                          description:
+                              'Accepted connection requests will appear here.',
+                        ),
+                      if (accepted.isNotEmpty &&
+                          !accepted.any(
+                            (d) =>
+                                _name(d.data()).toLowerCase().contains(_search),
+                          ))
+                        const Text('No matching patients.'),
+                      for (final d in accepted.where(
+                        (d) => _name(d.data()).toLowerCase().contains(_search),
+                      )) ...[
+                        ListTile(
+                          leading: const CircleAvatar(
+                            backgroundColor: AppColors.tealLight,
+                            child: Icon(
+                              Icons.person_outline,
+                              color: AppColors.teal,
+                            ),
+                          ),
+                          title: Text(_name(d.data())),
+                          subtitle: const Text('Connected patient'),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => setState(() {
+                            _selectedPatient = d.id;
+                            _tab = 'Overview';
+                          }),
+                        ),
+                        const Divider(),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            );
+          }
+          if (_index == 2)
+            return _section(
+              'Connection requests',
+              'Review incoming patient requests.',
+              [
+                if (pending.isEmpty)
+                  const _DoctorCard(
+                    child: _DoctorEmpty(
+                      icon: Icons.person_add_alt_1_outlined,
+                      title: 'No pending requests',
+                      description:
+                          'New patient requests will appear here automatically.',
+                    ),
+                  ),
+                for (final d in pending) ...[
+                  _DoctorCard(
+                    child: Row(
+                      children: [
+                        const CircleAvatar(
+                          backgroundColor: AppColors.tealLight,
+                          child: Icon(
+                            Icons.person_outline,
+                            color: AppColors.teal,
+                          ),
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _name(d.data()),
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              const Text('Requested a doctor connection'),
+                            ],
+                          ),
+                        ),
+                        OutlinedButton(
+                          onPressed: _busy.contains(d.id)
+                              ? null
+                              : () => _respond(d.id, false),
+                          child: const Text('Decline'),
+                        ),
+                        const SizedBox(width: 10),
+                        FilledButton(
+                          onPressed: _busy.contains(d.id)
+                              ? null
+                              : () => _respond(d.id, true),
+                          child: const Text('Accept'),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ],
+            );
+          if (_index == 3)
+            return _section(
+              'Review queue',
+              'Patient records awaiting clinical review.',
+              [
+                const _DoctorCard(
+                  child: _DoctorEmpty(
+                    icon: Icons.fact_check_outlined,
+                    title: 'Review queue not available yet',
+                    description:
+                        'Session review will be enabled after patient monitoring integration.',
+                  ),
+                ),
+              ],
+            );
+          return _section(
+            'Welcome back, $name',
+            'Your clinical workspace at a glance.',
+            [
+              Row(
+                children: [
+                  Expanded(
+                    child: _DoctorMetric(
+                      icon: Icons.people_outline,
+                      label: 'Connected patients',
+                      value: '${accepted.length}',
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: _DoctorMetric(
+                      icon: Icons.person_add_alt_1_outlined,
+                      label: 'Pending requests',
+                      value: '${pending.length}',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
+              _DoctorCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Requires your attention',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const Divider(height: 28),
+                    if (pending.isEmpty)
+                      const Text('No pending connection requests.'),
+                    for (final d in pending.take(5))
+                      ListTile(
+                        leading: const Icon(
+                          Icons.person_add_alt_1_outlined,
+                          color: AppColors.teal,
+                        ),
+                        title: Text(_name(d.data())),
+                        subtitle: const Text('New connection request'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => _select(2),
+                      ),
+                    TextButton(
+                      onPressed: () => _select(2),
+                      child: const Text('View all requests'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 18),
+              _DoctorCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Patient directory',
+                      style: TextStyle(
+                        fontSize: 19,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Access individual monitoring records and clinical workspaces from My Patients.',
+                    ),
+                    TextButton(
+                      onPressed: () => _select(1),
+                      child: const Text('Open patient directory'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  String _name(Map<String, dynamic> data) =>
+      data['patientName']?.toString() ?? 'Patient';
+
+  Future<void> _respond(String id, bool accept) async {
+    if (_busy.contains(id)) return;
+    setState(() => _busy.add(id));
+    try {
+      if (accept) {
+        await _service.acceptRequest(id);
+      } else {
+        await _service.declineRequest(id);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(accept ? 'Request accepted.' : 'Request declined.'),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Connection response: $e');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Unable to respond. The request may have changed.'),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _busy.remove(id));
+    }
+  }
+
+  Widget _patientWorkspace(Map<String, dynamic> data) {
+    const tabs = [
+      'Overview',
+      'Sessions',
+      'Analytics',
+      'Predictions',
+      'Notes',
+      'Feedback',
+      'Reports',
+    ];
+    const descriptions = {
+      'Overview':
+          'Monitoring information will appear after wearable integration.',
+      'Sessions': 'Patient-specific session records are not connected yet.',
+      'Analytics':
+          'Historical movement analysis requires recorded monitoring data.',
+      'Predictions':
+          'Experimental frequency estimates require sufficient validated historical data.',
+      'Notes':
+          'Private doctor notes will be enabled after secure note storage is implemented.',
+      'Feedback':
+          'Patient feedback will be enabled after secure messaging storage is implemented.',
+      'Reports':
+          'Report generation requires patient monitoring data and export services.',
+    };
+    return _section(_name(data), 'Individual patient workspace', [
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => setState(() => _selectedPatient = null),
+          icon: const Icon(Icons.arrow_back),
+          label: const Text('Back to patients'),
+        ),
+      ),
+      _DoctorCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.verified_user_outlined, color: AppColors.teal),
+                SizedBox(width: 10),
+                Text(
+                  'Connection accepted',
+                  style: TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final tab in tabs)
+                  ChoiceChip(
+                    label: Text(tab),
+                    selected: _tab == tab,
+                    onSelected: (_) => setState(() => _tab = tab),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 18),
+      _DoctorCard(
+        child: _DoctorEmpty(
+          icon: Icons.folder_open_outlined,
+          title: '$_tab — not available yet',
+          description: descriptions[_tab]!,
+        ),
+      ),
+    ]);
+  }
+
+  Widget _section(String title, String subtitle, List<Widget> children) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 28,
+              fontWeight: FontWeight.w800,
+              color: AppColors.midnight,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            subtitle,
+            style: const TextStyle(color: AppColors.textSecondary),
+          ),
+          const SizedBox(height: 24),
+          ...children,
+        ],
+      );
+
+  Widget _detail(String label, String value) => Row(
+    children: [
+      Expanded(
+        child: Text(
+          label,
+          style: const TextStyle(color: AppColors.textSecondary),
+        ),
+      ),
+      Flexible(
+        child: Text(
+          value,
+          textAlign: TextAlign.end,
+          style: const TextStyle(
+            color: AppColors.midnight,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class _DoctorCard extends StatelessWidget {
+  final Widget child;
+  const _DoctorCard({required this.child});
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: const EdgeInsets.all(23),
+    decoration: BoxDecoration(
+      color: AppColors.white,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: AppColors.border),
+    ),
+    child: child,
+  );
+}
+
+class _DoctorMetric extends StatelessWidget {
+  final IconData icon;
+  final String label, value;
+  const _DoctorMetric({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+  @override
+  Widget build(BuildContext context) => _DoctorCard(
+    child: Row(
+      children: [
+        Container(
+          padding: const EdgeInsets.all(13),
+          decoration: BoxDecoration(
+            color: AppColors.tealLight,
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: Icon(icon, color: AppColors.teal),
+        ),
+        const SizedBox(width: 16),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                value,
+                style: const TextStyle(
+                  fontSize: 29,
+                  fontWeight: FontWeight.w800,
+                  color: AppColors.midnight,
+                ),
+              ),
+              Text(
+                label,
+                style: const TextStyle(color: AppColors.textSecondary),
+              ),
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _DoctorEmpty extends StatelessWidget {
+  final IconData icon;
+  final String title, description;
+  const _DoctorEmpty({
+    required this.icon,
+    required this.title,
+    required this.description,
+  });
+  @override
+  Widget build(BuildContext context) => Center(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 18),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(17),
+            decoration: const BoxDecoration(
+              color: AppColors.tealLight,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: AppColors.teal, size: 27),
+          ),
+          const SizedBox(height: 15),
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: AppColors.midnight,
+              fontWeight: FontWeight.w700,
+              fontSize: 16,
+            ),
+          ),
+          const SizedBox(height: 7),
+          Text(
+            description,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: AppColors.textSecondary, height: 1.5),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _DesktopSidebar extends StatelessWidget {
+  final int selectedIndex;
+  final String name;
+  final String email;
+  final ValueChanged<int> onSelect;
+  final VoidCallback onSignOut;
+
+  const _DesktopSidebar({
+    required this.selectedIndex,
+    required this.name,
+    required this.email,
+    required this.onSelect,
+    required this.onSignOut,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    const labels = [
+      'Overview',
+      'My Patients',
+      'Connection Requests',
+      'Review Queue',
+      'Settings',
+    ];
+    const icons = [
+      Icons.dashboard_outlined,
+      Icons.people_outline,
+      Icons.person_add_alt_1_outlined,
+      Icons.fact_check_outlined,
+      Icons.person_outline_rounded,
+    ];
+
+    return Container(
+      width: 260,
+      color: AppColors.midnight,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(24, 30, 20, 38),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.monitor_heart_outlined,
+                    color: Color(0xFF7BD6D0),
+                    size: 30,
+                  ),
+                  SizedBox(width: 11),
+                  Text(
+                    'GaitSense',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 23,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 25),
+              child: Text(
+                'DOCTOR WORKSPACE',
+                style: TextStyle(
+                  color: Color(0xFF91A4B7),
+                  fontSize: 10,
+                  letterSpacing: 1.7,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(height: 18),
+            ...List.generate(labels.length, (index) {
+              final selected = index == selectedIndex;
+
+              return Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 13,
+                  vertical: 3,
+                ),
+                child: Material(
+                  color: selected
+                      ? const Color(0xFF35475B)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(12),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () => onSelect(index),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 15,
+                        vertical: 14,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            icons[index],
+                            size: 21,
+                            color: selected
+                                ? const Color(0xFF7BD6D0)
+                                : const Color(0xFFB8C5D1),
+                          ),
+                          const SizedBox(width: 14),
+                          Text(
+                            labels[index],
+                            style: TextStyle(
+                              fontWeight: selected
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: selected
+                                  ? Colors.white
+                                  : const Color(0xFFB8C5D1),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            }),
+            const Spacer(),
+            const Divider(color: Color(0xFF35475B)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 15, 20, 8),
+              child: Row(
+                children: [
+                  CircleAvatar(
+                    radius: 19,
+                    backgroundColor: const Color(0xFF35475B),
+                    child: Text(
+                      name.isNotEmpty ? name[0].toUpperCase() : 'D',
+                      style: const TextStyle(
+                        color: Color(0xFF7BD6D0),
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 11),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Text(
+                          email,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFF91A4B7),
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(15, 8, 15, 24),
+              child: TextButton.icon(
+                onPressed: onSignOut,
+                icon: const Icon(Icons.logout_rounded),
+                label: const Text('Sign out'),
+                style: TextButton.styleFrom(
+                  foregroundColor: const Color(0xFFD5DFE8),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TopBar extends StatelessWidget {
+  final String title;
+  final bool desktop;
+  final VoidCallback onSignOut;
+
+  const _TopBar({
+    required this.title,
+    required this.desktop,
+    required this.onSignOut,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 70,
+      padding: EdgeInsets.symmetric(horizontal: desktop ? 36 : 18),
+      decoration: const BoxDecoration(
+        color: AppColors.white,
+        border: Border(bottom: BorderSide(color: AppColors.border)),
+      ),
+      child: Row(
+        children: [
+          if (!desktop) ...[
+            const Icon(Icons.monitor_heart_outlined, color: AppColors.teal),
+            const SizedBox(width: 10),
+          ],
+          Text(
+            desktop ? title : 'GaitSense',
+            style: const TextStyle(
+              color: AppColors.midnight,
+              fontSize: 19,
+              fontWeight: FontWeight.w800,
+            ),
+          ),
+          const Spacer(),
+          if (!desktop)
+            IconButton(
+              tooltip: 'Sign out',
+              onPressed: onSignOut,
+              icon: const Icon(Icons.logout_rounded),
+            ),
+          if (desktop)
+            const Text(
+              'DOCTOR PORTAL',
+              style: TextStyle(
+                color: AppColors.textSecondary,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.5,
+              ),
+            ),
+        ],
       ),
     );
   }

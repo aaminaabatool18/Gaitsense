@@ -5,6 +5,7 @@ import '../models/monitoring_session.dart';
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'my_doctor_screen.dart';
 
 class PatientHomeScreen extends StatefulWidget {
   const PatientHomeScreen({super.key});
@@ -19,12 +20,19 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
 
   final MonitoringService _monitoringService = MonitoringService();
 
-  static const _titles = ['Overview', 'Sessions', 'Device', 'Profile'];
+  static const _titles = [
+    'Overview',
+    'Sessions',
+    'Device',
+    'My Doctor',
+    'Profile',
+  ];
 
   static const _icons = [
     Icons.dashboard_outlined,
     Icons.history_rounded,
     Icons.watch_outlined,
+    Icons.medical_services_outlined,
     Icons.person_outline_rounded,
   ];
 
@@ -171,6 +179,8 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
       case 2:
         return const _DevicePage();
       case 3:
+        return const MyDoctorScreen();
+      case 4:
         return _ProfilePage(
           name: name,
           email: email,
@@ -201,11 +211,12 @@ class _DesktopSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const labels = ['Overview', 'Sessions', 'Device', 'Profile'];
+    const labels = ['Overview', 'Sessions', 'Device', 'My Doctor', 'Profile'];
     const icons = [
       Icons.dashboard_outlined,
       Icons.history_rounded,
       Icons.watch_outlined,
+      Icons.medical_services_outlined,
       Icons.person_outline_rounded,
     ];
 
@@ -460,11 +471,6 @@ class _OverviewPage extends StatelessWidget {
         const SizedBox(height: 24),
         const _SectionTitle('Activity overview'),
         const SizedBox(height: 14),
-        const Text(
-          'Demonstration data — not actual patient recordings.',
-          style: TextStyle(color: AppColors.textSecondary, fontSize: 12),
-        ),
-        const SizedBox(height: 14),
         LayoutBuilder(
           builder: (context, constraints) {
             final eventsCard = _MetricCard(
@@ -478,17 +484,17 @@ class _OverviewPage extends StatelessWidget {
               icon: Icons.calendar_today_outlined,
             );
             if (constraints.maxWidth >= 570) {
-              return Row(children: [
-                Expanded(child: eventsCard),
-                const SizedBox(width: 14),
-                Expanded(child: sessionsCard),
-              ]);
+              return Row(
+                children: [
+                  Expanded(child: eventsCard),
+                  const SizedBox(width: 14),
+                  Expanded(child: sessionsCard),
+                ],
+              );
             }
-            return Column(children: [
-              eventsCard,
-              const SizedBox(height: 12),
-              sessionsCard,
-            ]);
+            return Column(
+              children: [eventsCard, const SizedBox(height: 12), sessionsCard],
+            );
           },
         ),
         const SizedBox(height: 24),
@@ -575,7 +581,11 @@ class _MetricCard extends StatelessWidget {
   final String value;
   final IconData icon;
 
-  const _MetricCard({required this.title, required this.value, required this.icon});
+  const _MetricCard({
+    required this.title,
+    required this.value,
+    required this.icon,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -638,14 +648,18 @@ class _RecentActivity extends StatelessWidget {
           Row(
             children: [
               const Expanded(child: _SectionTitle('Recent sessions')),
-              TextButton(onPressed: onOpenSessions, child: const Text('View all')),
+              TextButton(
+                onPressed: onOpenSessions,
+                child: const Text('View all'),
+              ),
             ],
           ),
           if (sessions.isEmpty)
             const _EmptyState(
               icon: Icons.event_note_outlined,
               title: 'No sessions recorded',
-              description: 'Monitoring sessions will appear here.',
+              description:
+                  'Monitoring sessions will appear here when wearable data is available.',
             )
           else
             for (final session in sessions) _SessionTile(session: session),
@@ -672,20 +686,21 @@ class _SessionsPage extends StatelessWidget {
           title: 'Monitoring sessions',
           subtitle: 'Review your monitoring session history.',
         ),
-        const SizedBox(height: 12),
-        const Text('Demonstration data — not actual patient recordings.',
-          style: TextStyle(color: AppColors.textSecondary)),
         const SizedBox(height: 24),
         _WhiteCard(
           child: sessions.isEmpty
               ? const _EmptyState(
                   icon: Icons.history_rounded,
                   title: 'No sessions available',
-                  description: 'Monitoring sessions will appear here.',
+                  description:
+                      'Monitoring sessions will appear here when wearable data is available.',
                 )
-              : Column(children: [
-                  for (final session in sessions) _SessionTile(session: session),
-                ]),
+              : Column(
+                  children: [
+                    for (final session in sessions)
+                      _SessionTile(session: session),
+                  ],
+                ),
         ),
       ],
     );
@@ -713,9 +728,6 @@ class _SessionTile extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (session.isSimulated)
-                const Text('Simulated session — not a patient recording.'),
-              const SizedBox(height: 16),
               Text('Session ID: ${session.id}'),
               const SizedBox(height: 12),
               Text('Started: ${_dateTime(context, session.startTime)}'),
@@ -729,8 +741,10 @@ class _SessionTile extends StatelessWidget {
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Close')),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('Close'),
+          ),
         ],
       ),
     );
@@ -740,16 +754,21 @@ class _SessionTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: const Icon(Icons.directions_walk_rounded, color: AppColors.teal),
-          title: Text(_dateTime(context, session.startTime)),
-          subtitle: Text(
-            '${session.formattedDuration} · ${session.movementEventCount} movement events'
-            '${session.isSimulated ? ' · Simulated' : ''}',
+        Material(
+          color: Colors.transparent,
+          child: ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(
+              Icons.directions_walk_rounded,
+              color: AppColors.teal,
+            ),
+            title: Text(_dateTime(context, session.startTime)),
+            subtitle: Text(
+              '${session.formattedDuration} · ${session.movementEventCount} movement events',
+            ),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: () => _showDetails(context),
           ),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: () => _showDetails(context),
         ),
         const Divider(height: 1),
       ],

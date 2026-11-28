@@ -1,17 +1,14 @@
-
 class MonitoringSession {
   final String id;
   final DateTime startTime;
   final DateTime endTime;
   final int movementEventCount;
-  final bool isSimulated;
 
   const MonitoringSession({
     required this.id,
     required this.startTime,
     required this.endTime,
     required this.movementEventCount,
-    required this.isSimulated,
   });
 
   Duration get duration {
