@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import 'my_doctor_screen.dart';
+import 'my_caregivers_screen.dart';
 
 class PatientHomeScreen extends StatefulWidget {
   const PatientHomeScreen({super.key});
@@ -25,6 +26,7 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
     'Sessions',
     'Device',
     'My Doctor',
+    'My Caregivers',
     'Profile',
   ];
 
@@ -33,6 +35,7 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
     Icons.history_rounded,
     Icons.watch_outlined,
     Icons.medical_services_outlined,
+    Icons.people_outline_rounded,
     Icons.person_outline_rounded,
   ];
 
@@ -132,6 +135,8 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
                   : NavigationBar(
                       backgroundColor: AppColors.white,
                       indicatorColor: AppColors.tealLight,
+                      labelBehavior:
+                          NavigationDestinationLabelBehavior.onlyShowSelected,
                       selectedIndex: _selectedIndex,
                       onDestinationSelected: (index) {
                         setState(() => _selectedIndex = index);
@@ -181,6 +186,8 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
       case 3:
         return const MyDoctorScreen();
       case 4:
+        return const MyCaregiversScreen();
+      case 5:
         return _ProfilePage(
           name: name,
           email: email,
@@ -211,12 +218,20 @@ class _DesktopSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const labels = ['Overview', 'Sessions', 'Device', 'My Doctor', 'Profile'];
+    const labels = [
+      'Overview',
+      'Sessions',
+      'Device',
+      'My Doctor',
+      'My Caregivers',
+      'Profile',
+    ];
     const icons = [
       Icons.dashboard_outlined,
       Icons.history_rounded,
       Icons.watch_outlined,
       Icons.medical_services_outlined,
+      Icons.people_outline_rounded,
       Icons.person_outline_rounded,
     ];
 
@@ -261,56 +276,61 @@ class _DesktopSidebar extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-            ...List.generate(labels.length, (index) {
-              final selected = index == selectedIndex;
+            Expanded(
+              child: ListView.builder(
+                padding: EdgeInsets.zero,
+                itemCount: labels.length,
+                itemBuilder: (context, index) {
+                  final selected = index == selectedIndex;
 
-              return Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 3,
-                ),
-                child: Material(
-                  color: selected
-                      ? const Color(0xFF35475B)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => onSelect(index),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 15,
-                        vertical: 14,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            icons[index],
-                            size: 21,
-                            color: selected
-                                ? const Color(0xFF7BD6D0)
-                                : const Color(0xFFB8C5D1),
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 3,
+                    ),
+                    child: Material(
+                      color: selected
+                          ? const Color(0xFF35475B)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => onSelect(index),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 15,
+                            vertical: 14,
                           ),
-                          const SizedBox(width: 14),
-                          Text(
-                            labels[index],
-                            style: TextStyle(
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: selected
-                                  ? Colors.white
-                                  : const Color(0xFFB8C5D1),
-                            ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                icons[index],
+                                size: 21,
+                                color: selected
+                                    ? const Color(0xFF7BD6D0)
+                                    : const Color(0xFFB8C5D1),
+                              ),
+                              const SizedBox(width: 14),
+                              Text(
+                                labels[index],
+                                style: TextStyle(
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: selected
+                                      ? Colors.white
+                                      : const Color(0xFFB8C5D1),
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              );
-            }),
-            const Spacer(),
+                  );
+                },
+              ),
+            ),
             const Divider(color: Color(0xFF35475B)),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 15, 20, 8),

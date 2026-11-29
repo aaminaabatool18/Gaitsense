@@ -2,6 +2,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
+import '../services/caregiver_link_service.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 class CaregiverHomeScreen extends StatefulWidget {
   const CaregiverHomeScreen({super.key});
@@ -12,6 +14,162 @@ class CaregiverHomeScreen extends StatefulWidget {
 
 class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
   int _index = 0;
+  final _service = CaregiverLinkService();
+  final _code = TextEditingController();
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _connections;
+  bool _sending = false;
+  final Set<String> _busy = {};
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
+  }
+
+  void _message(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _send() async {
+    if (_sending) return;
+    final token = _code.text.trim();
+    if (!RegExp(r'^[a-f0-9]{32}$').hasMatch(token)) {
+      _message('Enter a valid GaitSense invitation code.');
+      return;
+    }
+    setState(() => _sending = true);
+    try {
+      await _service.sendConnectionRequest(token);
+      if (!mounted) return;
+      _code.clear();
+      _message('Request sent. Wait for patient approval.');
+    } on FirebaseException catch (error) {
+      _message(
+        error.code == 'permission-denied'
+            ? 'Invitation unavailable, expired, already used, or connection already exists.'
+            : 'Unable to send request. Firebase error: ${error.code}',
+      );
+    } catch (_) {
+      _message('Unable to send request. Check the invitation and try again.');
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  Future<void> _scan() async {
+    final token = await Navigator.of(context).push<String>(
+      MaterialPageRoute(builder: (_) => const _InvitationScanner()),
+    );
+    if (!mounted || token == null) return;
+    _code.text = token;
+  }
+
+  Future<void> _remove(String id) async {
+    if (_busy.contains(id)) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove connection?'),
+        content: const Text(
+          'This will remove the request or patient connection.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+    setState(() => _busy.add(id));
+    try {
+      await _service.removeConnection(id);
+      _message('Connection removed.');
+    } catch (_) {
+      _message('Unable to remove connection.');
+    } finally {
+      if (mounted) setState(() => _busy.remove(id));
+    }
+  }
+
+  Widget _patientConnections() =>
+      StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+        stream: _connections,
+        builder: (context, snapshot) {
+          if (snapshot.hasError) {
+            return const Text('Unable to load connections.');
+          }
+          if (!snapshot.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final docs = snapshot.data!.docs;
+          if (docs.isEmpty) {
+            return const _CareCard(
+              child: _CareEmpty(
+                icon: Icons.people_outline,
+                title: 'No linked patients yet',
+                description:
+                    'Use a patient invitation to send a connection request.',
+              ),
+            );
+          }
+          return Column(
+            children: docs.map((doc) {
+              final data = doc.data();
+              final status = data['status'];
+              final label = status == 'accepted'
+                  ? 'Connected'
+                  : status == 'pending'
+                  ? 'Awaiting approval'
+                  : status == 'declined'
+                  ? 'Declined'
+                  : 'Unknown status';
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _CareCard(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.person_outline,
+                          color: AppColors.teal,
+                        ),
+                        title: Text(
+                          data['patientName']?.toString() ?? 'Patient',
+                        ),
+                        subtitle: Text(label),
+                      ),
+                      OutlinedButton(
+                        onPressed: _busy.contains(doc.id)
+                            ? null
+                            : () => _remove(doc.id),
+                        child: Text(
+                          status == 'accepted'
+                              ? 'Disconnect'
+                              : status == 'pending'
+                              ? 'Cancel request'
+                              : 'Remove request',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          );
+        },
+      );
+
   late Future<Map<String, dynamic>?> _profile;
   static const _labels = ['Overview', 'Patients', 'Alerts', 'Profile'];
   static const _icons = [
@@ -25,6 +183,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
   void initState() {
     super.initState();
     _profile = _loadProfile();
+    _connections = _service.watchMyConnections();
   }
 
   Future<Map<String, dynamic>?> _loadProfile() async {
@@ -56,41 +215,112 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
             final desktop = constraints.maxWidth >= 850;
             return Scaffold(
               backgroundColor: AppColors.background,
+              appBar: AppBar(
+                backgroundColor: AppColors.white,
+                foregroundColor: AppColors.midnight,
+                title: Text(desktop ? _labels[_index] : 'GaitSense'),
+                actions: [
+                  IconButton(
+                    tooltip: 'Sign out',
+                    onPressed: _signOut,
+                    icon: const Icon(Icons.logout_rounded),
+                  ),
+                ],
+              ),
               body: Row(
                 children: [
                   if (desktop)
-                    _DesktopSidebar(
-                      selectedIndex: _index,
-                      name: name,
-                      email: email,
-                      onSelect: _select,
-                      onSignOut: _signOut,
-                    ),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        _TopBar(
-                          title: _labels[_index],
-                          desktop: desktop,
-                          onSignOut: _signOut,
-                        ),
-                        Expanded(
-                          child: SingleChildScrollView(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: desktop ? 36 : 18,
-                              vertical: desktop ? 30 : 22,
-                            ),
-                            child: Center(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 1120,
+                    SizedBox(
+                      width: 252,
+                      child: ColoredBox(
+                        color: AppColors.midnight,
+                        child: SafeArea(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              const Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text(
+                                  'GaitSense',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 23,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
-                                child: _page(name, email, snapshot),
                               ),
-                            ),
+                              const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 24,
+                                  vertical: 12,
+                                ),
+                                child: Text(
+                                  'CAREGIVER WORKSPACE',
+                                  style: TextStyle(
+                                    color: Color(0xFFB8C5D1),
+                                    fontSize: 11,
+                                    letterSpacing: 1.2,
+                                  ),
+                                ),
+                              ),
+                              Expanded(
+                                child: ListView(
+                                  padding: EdgeInsets.zero,
+                                  children: [
+                                    for (int i = 0; i < _labels.length; i++)
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 3,
+                                        ),
+                                        child: Material(
+                                          color: i == _index
+                                              ? const Color(0xFF35475B)
+                                              : Colors.transparent,
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                          child: ListTile(
+                                            leading: Icon(
+                                              _icons[i],
+                                              color: const Color(0xFF7BD6D0),
+                                            ),
+                                            title: Text(
+                                              _labels[i],
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                              ),
+                                            ),
+                                            onTap: () => _select(i),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Text(
+                                  name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
+                      ),
+                    ),
+                  Expanded(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.all(desktop ? 36 : 18),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 1120),
+                          child: _page(name, email, snapshot),
+                        ),
+                      ),
                     ),
                   ),
                 ],
@@ -106,7 +336,6 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                         _labels.length,
                         (i) => NavigationDestination(
                           icon: Icon(_icons[i]),
-                          selectedIcon: Icon(_icons[i], color: AppColors.teal),
                           label: _labels[i],
                         ),
                       ),
@@ -129,14 +358,53 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
           'Linked patients',
           'View the patients assigned to your care.',
           [
-            const _CareCard(
-              child: _CareEmpty(
-                icon: Icons.people_outline,
-                title: 'No linked patients yet',
-                description:
-                    'Patient information will appear when secure patient linking is available.',
+            _CareCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Connect with a patient',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.midnight,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Scan a patient QR code or paste their invitation code.',
+                  ),
+                  const SizedBox(height: 16),
+                  OutlinedButton.icon(
+                    onPressed: _sending ? null : _scan,
+                    icon: const Icon(Icons.qr_code_scanner),
+                    label: const Text('Scan QR code'),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _code,
+                    enabled: !_sending,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: const InputDecoration(
+                      labelText: 'Invitation code',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 50),
+                    ),
+                    onPressed: _sending ? null : _send,
+                    child: Text(
+                      _sending ? 'Sending...' : 'Send connection request',
+                    ),
+                  ),
+                ],
               ),
             ),
+            const SizedBox(height: 24),
+            _patientConnections(),
           ],
         );
       case 2:
@@ -246,26 +514,41 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
             const SizedBox(height: 24),
             LayoutBuilder(
               builder: (context, constraints) {
-                const patients = _CareMetric(
-                  icon: Icons.people_outline,
-                  label: 'Linked patients',
-                  value: '0',
-                );
+                final patients =
+                    StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                      stream: _connections,
+                      builder: (context, snapshot) => _CareMetric(
+                        icon: Icons.people_outline,
+                        label: 'Linked patients',
+                        value: snapshot.hasError || !snapshot.hasData
+                            ? '—'
+                            : snapshot.data!.docs
+                                  .where(
+                                    (doc) => doc.data()['status'] == 'accepted',
+                                  )
+                                  .length
+                                  .toString(),
+                      ),
+                    );
                 const alerts = _CareMetric(
                   icon: Icons.notifications_none_rounded,
                   label: 'Unread notifications',
                   value: '0',
                 );
                 return constraints.maxWidth >= 570
-                    ? const Row(
+                    ? Row(
                         children: [
                           Expanded(child: patients),
-                          SizedBox(width: 14),
-                          Expanded(child: alerts),
+                          const SizedBox(width: 14),
+                          const Expanded(child: alerts),
                         ],
                       )
-                    : const Column(
-                        children: [patients, SizedBox(height: 12), alerts],
+                    : Column(
+                        children: [
+                          patients,
+                          const SizedBox(height: 12),
+                          alerts,
+                        ],
                       );
               },
             ),
@@ -455,238 +738,42 @@ class _CareEmpty extends StatelessWidget {
   );
 }
 
-class _DesktopSidebar extends StatelessWidget {
-  final int selectedIndex;
-  final String name;
-  final String email;
-  final ValueChanged<int> onSelect;
-  final VoidCallback onSignOut;
-
-  const _DesktopSidebar({
-    required this.selectedIndex,
-    required this.name,
-    required this.email,
-    required this.onSelect,
-    required this.onSignOut,
-  });
-
+class _InvitationScanner extends StatefulWidget {
+  const _InvitationScanner();
   @override
-  Widget build(BuildContext context) {
-    const labels = ['Overview', 'Patients', 'Alerts', 'Profile'];
-    const icons = [
-      Icons.dashboard_outlined,
-      Icons.people_outline,
-      Icons.notifications_none_rounded,
-      Icons.person_outline_rounded,
-    ];
-
-    return Container(
-      width: 252,
-      color: AppColors.midnight,
-      child: SafeArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(24, 30, 20, 38),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.monitor_heart_outlined,
-                    color: Color(0xFF7BD6D0),
-                    size: 30,
-                  ),
-                  SizedBox(width: 11),
-                  Text(
-                    'GaitSense',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 23,
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.symmetric(horizontal: 25),
-              child: Text(
-                'CAREGIVER WORKSPACE',
-                style: TextStyle(
-                  color: Color(0xFF91A4B7),
-                  fontSize: 10,
-                  letterSpacing: 1.7,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            const SizedBox(height: 18),
-            ...List.generate(labels.length, (index) {
-              final selected = index == selectedIndex;
-
-              return Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 3,
-                ),
-                child: Material(
-                  color: selected
-                      ? const Color(0xFF35475B)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => onSelect(index),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 15,
-                        vertical: 14,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            icons[index],
-                            size: 21,
-                            color: selected
-                                ? const Color(0xFF7BD6D0)
-                                : const Color(0xFFB8C5D1),
-                          ),
-                          const SizedBox(width: 14),
-                          Text(
-                            labels[index],
-                            style: TextStyle(
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: selected
-                                  ? Colors.white
-                                  : const Color(0xFFB8C5D1),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              );
-            }),
-            const Spacer(),
-            const Divider(color: Color(0xFF35475B)),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 15, 20, 8),
-              child: Row(
-                children: [
-                  CircleAvatar(
-                    radius: 19,
-                    backgroundColor: const Color(0xFF35475B),
-                    child: Text(
-                      name.isNotEmpty ? name[0].toUpperCase() : 'C',
-                      style: const TextStyle(
-                        color: Color(0xFF7BD6D0),
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 11),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        Text(
-                          email,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFF91A4B7),
-                            fontSize: 11,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(15, 8, 15, 24),
-              child: TextButton.icon(
-                onPressed: onSignOut,
-                icon: const Icon(Icons.logout_rounded),
-                label: const Text('Sign out'),
-                style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFFD5DFE8),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+  State<_InvitationScanner> createState() => _InvitationScannerState();
 }
 
-class _TopBar extends StatelessWidget {
-  final String title;
-  final bool desktop;
-  final VoidCallback onSignOut;
-
-  const _TopBar({
-    required this.title,
-    required this.desktop,
-    required this.onSignOut,
-  });
-
+class _InvitationScannerState extends State<_InvitationScanner> {
+  bool _found = false;
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      height: 70,
-      padding: EdgeInsets.symmetric(horizontal: desktop ? 36 : 18),
-      decoration: const BoxDecoration(
-        color: AppColors.white,
-        border: Border(bottom: BorderSide(color: AppColors.border)),
-      ),
-      child: Row(
-        children: [
-          if (!desktop) ...[
-            const Icon(Icons.monitor_heart_outlined, color: AppColors.teal),
-            const SizedBox(width: 10),
-          ],
-          Text(
-            desktop ? title : 'GaitSense',
-            style: const TextStyle(
-              color: AppColors.midnight,
-              fontSize: 19,
-              fontWeight: FontWeight.w800,
-            ),
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Scan patient QR code')),
+    body: Column(
+      children: [
+        const Padding(
+          padding: EdgeInsets.all(16),
+          child: Text(
+            'Point the camera at the patient invitation. If the camera is unavailable, go back and paste the code.',
           ),
-          const Spacer(),
-          if (!desktop)
-            IconButton(
-              tooltip: 'Sign out',
-              onPressed: onSignOut,
-              icon: const Icon(Icons.logout_rounded),
-            ),
-          if (desktop)
-            const Text(
-              'CAREGIVER PORTAL',
-              style: TextStyle(
-                color: AppColors.textSecondary,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.5,
-              ),
-            ),
-        ],
-      ),
-    );
-  }
+        ),
+        Expanded(
+          child: MobileScanner(
+            onDetect: (capture) {
+              if (_found || !mounted) return;
+              for (final barcode in capture.barcodes) {
+                final value = barcode.rawValue?.trim();
+                if (value != null &&
+                    RegExp(r'^[a-f0-9]{32}$').hasMatch(value)) {
+                  _found = true;
+                  Navigator.of(context).pop(value);
+                  return;
+                }
+              }
+            },
+          ),
+        ),
+      ],
+    ),
+  );
 }
