@@ -1,0 +1,466 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Authentication helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn()
+        && request.auth.uid == userId;
+    }
+
+    function isValidPublicRole(role) {
+      return role in ['patient', 'caregiver'];
+    }
+
+    // Email verification
+    function isVerified() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true;
+    }
+
+    // Role verification
+    function hasRole(role) {
+      return isVerified()
+        && exists(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        )
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.role == role;
+    }
+
+    function isPatient() {
+      return hasRole('patient');
+    }
+
+    function isDoctor() {
+      return hasRole('doctor');
+    }
+function isCaregiver() {
+  return hasRole('caregiver');
+}
+    // Validate selected doctor
+    function isValidDoctor(doctorCode, doctorUid, doctorName) {
+      let doctor = get(
+        /databases/$(database)/documents/doctorDirectory/$(doctorCode)
+      ).data;
+
+      return doctor.isActive == true
+        && doctor.doctorUid == doctorUid
+        && doctor.fullName == doctorName
+        && get(
+          /databases/$(database)/documents/users/$(doctorUid)
+        ).data.role == 'doctor';
+    }
+
+    // Dedicated ESP32 account
+    function isDevice() {
+      return isSignedIn()
+        && request.auth.uid ==
+          '6Ue5GYgdopVFMx6DIy6UH43EkMk2';
+    }
+
+    // Verified administrator
+    function isAdmin() {
+      return hasRole('admin');
+    }
+
+    // User profiles
+    match /users/{userId} {
+
+      allow get: if (isOwner(userId) && isVerified()) || isAdmin();
+      allow list: if isAdmin();
+
+      allow create: if isOwner(userId)
+        && request.resource.data.keys().hasOnly([
+          'uid',
+          'fullName',
+          'email',
+          'role',
+          'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'uid',
+          'fullName',
+          'email',
+          'role',
+          'createdAt'
+        ])
+        && request.resource.data.uid == userId
+        && request.resource.data.email
+          == request.auth.token.email
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() > 0
+        && request.resource.data.fullName.size() <= 100
+        && isValidPublicRole(
+          request.resource.data.role
+        )
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.createdAt
+          == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // Doctor directory
+    match /doctorDirectory/{doctorId} {
+
+      allow get: if
+        (isPatient() && resource.data.isActive == true)
+        ||
+        (isDoctor()
+          && resource.data.doctorUid == request.auth.uid);
+
+      allow list: if isPatient()
+        && resource.data.isActive == true
+        && request.query.limit <= 20;
+
+      allow create, update, delete: if false;
+    }
+
+    // Patient-doctor connections
+    match /doctorPatientLinks/{patientId} {
+
+      // Patient can retrieve their own connection.
+      // Doctor can retrieve connections addressed to them.
+      allow get: if
+        (isPatient() && isOwner(patientId))
+        ||
+        (isDoctor()
+          && resource.data.doctorId == request.auth.uid);
+
+      // Doctors can retrieve their own patient list
+      // and incoming connection requests.
+      allow list: if isDoctor()
+        && resource.data.doctorId == request.auth.uid;
+
+      // Patient creates a connection request.
+      allow create: if isPatient()
+        && isOwner(patientId)
+
+        && request.resource.data.keys().hasOnly([
+          'patientId',
+          'patientName',
+          'doctorId',
+          'doctorCode',
+          'doctorName',
+          'status',
+          'requestedAt',
+          'respondedAt'
+        ])
+
+        && request.resource.data.keys().hasAll([
+          'patientId',
+          'patientName',
+          'doctorId',
+          'doctorCode',
+          'doctorName',
+          'status',
+          'requestedAt',
+          'respondedAt'
+        ])
+
+        && request.resource.data.patientId == patientId
+
+        && request.resource.data.patientName is string
+
+        && request.resource.data.patientName == get(
+          /databases/$(database)/documents/users/$(patientId)
+        ).data.fullName
+
+        && request.resource.data.doctorId is string
+        && request.resource.data.doctorCode is string
+        && request.resource.data.doctorName is string
+
+        && request.resource.data.doctorCode.matches(
+          '^GS-DR-[0-9]{4}$'
+        )
+
+        && request.resource.data.doctorId != patientId
+
+        && isValidDoctor(
+          request.resource.data.doctorCode,
+          request.resource.data.doctorId,
+          request.resource.data.doctorName
+        )
+
+        && request.resource.data.status == 'pending'
+        && request.resource.data.requestedAt == request.time
+        && request.resource.data.respondedAt == null;
+
+      // Only the selected doctor can respond.
+      allow update: if isDoctor()
+        && resource.data.doctorId == request.auth.uid
+        && resource.data.status == 'pending'
+
+        && request.resource.data.diff(
+          resource.data
+        ).affectedKeys().hasOnly([
+          'status',
+          'respondedAt'
+        ])
+
+        && request.resource.data.status in [
+          'accepted',
+          'declined'
+        ]
+
+        && request.resource.data.respondedAt == request.time
+
+        && (
+          request.resource.data.status == 'declined'
+          ||
+          isValidDoctor(
+            resource.data.doctorCode,
+            resource.data.doctorId,
+            resource.data.doctorName
+          )
+        );
+
+      // Patient can cancel a request, clear a declined
+      // request or disconnect an accepted doctor.
+      allow delete: if isPatient()
+        && isOwner(patientId);
+    }
+// Temporary caregiver QR invitations
+match /caregiverInvites/{token} {
+
+  allow create: if isPatient()
+    && token.matches('^[a-f0-9]{32}$')
+    && request.resource.data.keys().hasOnly([
+      'patientId',
+      'patientName',
+      'createdAt',
+      'expiresAt',
+      'used'
+    ])
+    && request.resource.data.keys().hasAll([
+      'patientId',
+      'patientName',
+      'createdAt',
+      'expiresAt',
+      'used'
+    ])
+    && request.resource.data.patientId == request.auth.uid
+    && request.resource.data.patientName == get(
+      /databases/$(database)/documents/users/$(request.auth.uid)
+    ).data.fullName
+    && request.resource.data.createdAt == request.time
+    && request.resource.data.expiresAt is timestamp
+    && request.resource.data.expiresAt > request.time
+    && request.resource.data.expiresAt
+      <= request.time + duration.value(5, 'm')
+    && request.resource.data.used == false;
+
+  allow get: if
+    (isPatient()
+      && resource.data.patientId == request.auth.uid)
+    ||
+    (isCaregiver()
+      && resource.data.used == false
+      && resource.data.expiresAt > request.time);
+
+  allow list: if false;
+
+  allow update: if isCaregiver()
+    && resource.data.used == false
+    && resource.data.expiresAt > request.time
+    && request.resource.data.diff(
+      resource.data
+    ).affectedKeys().hasOnly(['used'])
+    && request.resource.data.used == true
+    && !exists(
+      /databases/$(database)/documents/caregiverPatientLinks/$(resource.data.patientId + '_' + request.auth.uid)
+    )
+    && getAfter(
+      /databases/$(database)/documents/caregiverPatientLinks/$(resource.data.patientId + '_' + request.auth.uid)
+    ).data.invitationToken == token
+    && getAfter(
+      /databases/$(database)/documents/caregiverPatientLinks/$(resource.data.patientId + '_' + request.auth.uid)
+    ).data.status == 'pending';
+
+  allow delete: if isPatient()
+    && resource.data.patientId == request.auth.uid;
+}
+
+// Patient-caregiver connections
+match /caregiverPatientLinks/{connectionId} {
+
+  function validInvitation(token, patientId) {
+    let invitation = get(
+      /databases/$(database)/documents/caregiverInvites/$(token)
+    ).data;
+
+    return invitation.patientId == patientId
+      && invitation.used == false
+      && invitation.expiresAt > request.time
+      && getAfter(
+        /databases/$(database)/documents/caregiverInvites/$(token)
+      ).data.used == true;
+  }
+
+  function isConnectionMember() {
+    return
+      (isPatient()
+        && resource.data.patientId == request.auth.uid)
+      ||
+      (isCaregiver()
+        && resource.data.caregiverId == request.auth.uid);
+  }
+
+  allow get, list: if isConnectionMember();
+
+  // Caregiver sends a connection request
+  allow create: if isCaregiver()
+
+    && request.resource.data.keys().hasOnly([
+      'patientId',
+      'patientName',
+      'caregiverId',
+      'caregiverName',
+      'invitationToken',
+      'status',
+      'requestedAt',
+      'respondedAt'
+    ])
+
+    && request.resource.data.keys().hasAll([
+      'patientId',
+      'patientName',
+      'caregiverId',
+      'caregiverName',
+      'invitationToken',
+      'status',
+      'requestedAt',
+      'respondedAt'
+    ])
+
+    && request.resource.data.patientId is string
+    && request.resource.data.caregiverId == request.auth.uid
+
+    && request.resource.data.patientId != request.auth.uid
+
+    && connectionId ==
+      request.resource.data.patientId + '_' + request.auth.uid
+
+    && request.resource.data.patientName == get(
+      /databases/$(database)/documents/users/$(request.resource.data.patientId)
+    ).data.fullName
+
+    && request.resource.data.caregiverName == get(
+      /databases/$(database)/documents/users/$(request.auth.uid)
+    ).data.fullName
+
+    && request.resource.data.invitationToken is string
+
+    && validInvitation(
+      request.resource.data.invitationToken,
+      request.resource.data.patientId
+    )
+
+    && request.resource.data.status == 'pending'
+    && request.resource.data.requestedAt == request.time
+    && request.resource.data.respondedAt == null;
+
+  // Patient accepts or declines
+  allow update: if isPatient()
+    && resource.data.patientId == request.auth.uid
+    && resource.data.status == 'pending'
+
+    && request.resource.data.diff(
+      resource.data
+    ).affectedKeys().hasOnly([
+      'status',
+      'respondedAt'
+    ])
+
+    && request.resource.data.status in [
+      'accepted',
+      'declined'
+    ]
+
+    && request.resource.data.respondedAt == request.time;
+
+  // Either participant can disconnect
+  allow delete: if isConnectionMember();
+}
+    // ESP32 monitoring data
+    match /devices/{deviceId} {
+
+      allow create, update: if isDevice()
+        && deviceId == 'esp32_001'
+
+        && request.resource.data.keys().hasOnly([
+          'deviceStatus',
+          'lastSeen',
+          'accelMagnitude',
+          'gyroMagnitude',
+          'gyroStd',
+          'accelStd',
+          'lowMotion',
+          'cueActive'
+        ])
+
+        && request.resource.data.keys().hasAll([
+          'deviceStatus',
+          'lastSeen',
+          'accelMagnitude',
+          'gyroMagnitude',
+          'gyroStd',
+          'accelStd',
+          'lowMotion',
+          'cueActive'
+        ])
+
+        && request.resource.data.deviceStatus == 'online'
+        && request.resource.data.lastSeen == request.time
+        && request.resource.data.accelMagnitude is number
+        && request.resource.data.gyroMagnitude is number
+        && request.resource.data.gyroStd is number
+        && request.resource.data.accelStd is number
+        && request.resource.data.lowMotion is bool
+        && request.resource.data.cueActive is bool;
+
+      allow get: if isDevice()
+        && deviceId == 'esp32_001';
+
+      allow list, delete: if false;
+
+      // Individual low-movement cue events
+      match /events/{eventId} {
+
+        allow create: if isDevice()
+          && deviceId == 'esp32_001'
+
+          && request.resource.data.keys().hasOnly([
+            'timestamp',
+            'eventType'
+          ])
+
+          && request.resource.data.keys().hasAll([
+            'timestamp',
+            'eventType'
+          ])
+
+          && request.resource.data.timestamp == request.time
+          && request.resource.data.eventType
+            == 'low_movement_cue';
+
+        allow read: if isDevice()
+          && deviceId == 'esp32_001';
+
+        allow update, delete: if false;
+      }
+    }
+
+    // Deny anything not explicitly permitted.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
