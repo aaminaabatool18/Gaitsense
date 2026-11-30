@@ -225,3 +225,27 @@ __marimo__/
 # Windows system files
 desktop.ini
 Thumbs.db
+# GaitSense - Private credentials
+secrets.h
+.env.*
+!.env.example
+*serviceAccountKey*.json
+
+# Firebase temporary files
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+
+# Temporary logs
+debug_log.txt
+latest_error.txt
+
+# Local project copies
+/Gaitsense-preview/
+/gaitsense/
+
+# Firmware build artifacts
+*.bin
+*.elf
+*.hex
+*.map

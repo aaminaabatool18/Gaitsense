@@ -58,12 +58,12 @@ function isCaregiver() {
         ).data.role == 'doctor';
     }
 
-    // Dedicated ESP32 account
-    function isDevice() {
-      return isSignedIn()
-        && request.auth.uid ==
-          '6Ue5GYgdopVFMx6DIy6UH43EkMk2';
-    }
+   // Dedicated ESP32 account
+function isDevice() {
+  return isSignedIn()
+    && request.auth.uid ==
+      'VXHjcrLYSchr2ve2UA1ubVe3djA2';
+}
 
     // Verified administrator
     function isAdmin() {
@@ -389,6 +389,18 @@ match /caregiverPatientLinks/{connectionId} {
   // Either participant can disconnect
   allow delete: if isConnectionMember();
 }
+    // Patient-device assignment (managed through Firebase Console)
+    match /patientDeviceLinks/{patientId} {
+      allow get: if isPatient() && isOwner(patientId);
+      allow list, create, update, delete: if false;
+    }
+
+    function isAssignedPatient(deviceId) {
+      return isPatient()
+        && exists(/databases/$(database)/documents/patientDeviceLinks/$(request.auth.uid))
+        && get(/databases/$(database)/documents/patientDeviceLinks/$(request.auth.uid)).data.deviceId == deviceId;
+    }
+
     // ESP32 monitoring data
     match /devices/{deviceId} {
 
@@ -426,8 +438,8 @@ match /caregiverPatientLinks/{connectionId} {
         && request.resource.data.lowMotion is bool
         && request.resource.data.cueActive is bool;
 
-      allow get: if isDevice()
-        && deviceId == 'esp32_001';
+      allow get: if (isDevice() && deviceId == 'esp32_001')
+        || isAssignedPatient(deviceId);
 
       allow list, delete: if false;
 
@@ -451,8 +463,8 @@ match /caregiverPatientLinks/{connectionId} {
           && request.resource.data.eventType
             == 'low_movement_cue';
 
-        allow read: if isDevice()
-          && deviceId == 'esp32_001';
+        allow read: if (isDevice() && deviceId == 'esp32_001')
+          || isAssignedPatient(deviceId);
 
         allow update, delete: if false;
       }

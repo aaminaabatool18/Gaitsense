@@ -43,3 +43,27 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+# GaitSense - Private credentials
+secrets.h
+.env.*
+!.env.example
+*serviceAccountKey*.json
+
+# GaitSense - Firebase temporary files
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+
+# GaitSense - Temporary logs
+debug_log.txt
+latest_error.txt
+
+# GaitSense - Local project copies
+/Gaitsense-preview/
+/gaitsense/
+
+# GaitSense - Firmware build artifacts
+*.bin
+*.elf
+*.hex
+*.map
