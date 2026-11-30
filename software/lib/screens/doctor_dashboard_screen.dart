@@ -358,6 +358,9 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
                         ),
                         const SizedBox(width: 10),
                         FilledButton(
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(88, 46),
+                          ),
                           onPressed: _busy.contains(d.id)
                               ? null
                               : () => _respond(d.id, true),
