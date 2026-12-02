@@ -389,16 +389,49 @@ match /caregiverPatientLinks/{connectionId} {
   // Either participant can disconnect
   allow delete: if isConnectionMember();
 }
+    // Accepted doctor association
+    function isAcceptedDoctor(patientId) {
+      let path = /databases/$(database)/documents/doctorPatientLinks/$(patientId);
+      return isDoctor()
+        && exists(path)
+        && get(path).data.doctorId == request.auth.uid
+        && get(path).data.patientId == patientId
+        && get(path).data.status == 'accepted';
+    }
+
     // Patient-device assignment (managed through Firebase Console)
     match /patientDeviceLinks/{patientId} {
-      allow get: if isPatient() && isOwner(patientId);
+      allow get: if (isPatient() && isOwner(patientId))
+        || isAcceptedDoctor(patientId);
       allow list, create, update, delete: if false;
+    }
+
+    // Reverse assignment (managed through Firebase Console)
+    match /devicePatientLinks/{deviceId} {
+      allow read, write: if false;
+    }
+
+    function hasMatchingAssignment(patientId, deviceId) {
+      let patientPath = /databases/$(database)/documents/patientDeviceLinks/$(patientId);
+      let devicePath = /databases/$(database)/documents/devicePatientLinks/$(deviceId);
+      return exists(patientPath)
+        && exists(devicePath)
+        && get(patientPath).data.deviceId == deviceId
+        && get(devicePath).data.patientId == patientId;
     }
 
     function isAssignedPatient(deviceId) {
       return isPatient()
-        && exists(/databases/$(database)/documents/patientDeviceLinks/$(request.auth.uid))
-        && get(/databases/$(database)/documents/patientDeviceLinks/$(request.auth.uid)).data.deviceId == deviceId;
+        && hasMatchingAssignment(request.auth.uid, deviceId);
+    }
+
+    function isAssignedDoctor(deviceId) {
+      let path = /databases/$(database)/documents/devicePatientLinks/$(deviceId);
+      return isDoctor()
+        && exists(path)
+        && get(path).data.patientId is string
+        && hasMatchingAssignment(get(path).data.patientId, deviceId)
+        && isAcceptedDoctor(get(path).data.patientId);
     }
 
     // ESP32 monitoring data
@@ -439,7 +472,8 @@ match /caregiverPatientLinks/{connectionId} {
         && request.resource.data.cueActive is bool;
 
       allow get: if (isDevice() && deviceId == 'esp32_001')
-        || isAssignedPatient(deviceId);
+        || isAssignedPatient(deviceId)
+        || isAssignedDoctor(deviceId);
 
       allow list, delete: if false;
 
@@ -464,7 +498,8 @@ match /caregiverPatientLinks/{connectionId} {
             == 'low_movement_cue';
 
         allow read: if (isDevice() && deviceId == 'esp32_001')
-          || isAssignedPatient(deviceId);
+          || isAssignedPatient(deviceId)
+          || isAssignedDoctor(deviceId);
 
         allow update, delete: if false;
       }

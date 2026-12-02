@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import '../theme/app_theme.dart';
 import '../services/doctor_link_service.dart';
+import '../services/device_service.dart';
 
 class DoctorDashboardScreen extends StatefulWidget {
   const DoctorDashboardScreen({super.key});
@@ -241,7 +243,10 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
                 .where((d) => d.id == _selectedPatient)
                 .toList();
             if (_selectedPatient != null && selected.isNotEmpty) {
-              return _patientWorkspace(selected.first.data());
+              return _patientWorkspace(
+                selected.first.id,
+                selected.first.data(),
+              );
             }
             return _section(
               'My patients',
@@ -505,7 +510,7 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
     }
   }
 
-  Widget _patientWorkspace(Map<String, dynamic> data) {
+  Widget _patientWorkspace(String patientId, Map<String, dynamic> data) {
     const tabs = [
       'Overview',
       'Sessions',
@@ -570,13 +575,16 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
         ),
       ),
       const SizedBox(height: 18),
-      _DoctorCard(
-        child: _DoctorEmpty(
-          icon: Icons.folder_open_outlined,
-          title: '$_tab — not available yet',
-          description: descriptions[_tab]!,
+      if (_tab == 'Overview')
+        _PatientMonitoring(key: ValueKey(patientId), patientId: patientId)
+      else
+        _DoctorCard(
+          child: _DoctorEmpty(
+            icon: Icons.folder_open_outlined,
+            title: '$_tab — not available yet',
+            description: descriptions[_tab]!,
+          ),
         ),
-      ),
     ]);
   }
 
@@ -968,6 +976,230 @@ class _TopBar extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _PatientMonitoring extends StatefulWidget {
+  final String patientId;
+  const _PatientMonitoring({super.key, required this.patientId});
+
+  @override
+  State<_PatientMonitoring> createState() => _PatientMonitoringState();
+}
+
+class _PatientMonitoringState extends State<_PatientMonitoring> {
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _assignment;
+
+  @override
+  void initState() {
+    super.initState();
+    _assignment = FirebaseFirestore.instance
+        .collection('patientDeviceLinks')
+        .doc(widget.patientId)
+        .snapshots(includeMetadataChanges: true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _assignment,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const _DoctorCard(
+            child: Text('Monitoring access unavailable.'),
+          );
+        }
+        if (!snapshot.hasData) {
+          return const _DoctorCard(child: LinearProgressIndicator());
+        }
+        if (snapshot.data!.metadata.isFromCache) {
+          return const _DoctorCard(
+            child: Text('Waiting for server confirmation.'),
+          );
+        }
+        final id = snapshot.data!.data()?['deviceId'];
+        if (id is! String || id.isEmpty) {
+          return const _DoctorCard(
+            child: _DoctorEmpty(
+              icon: Icons.watch_outlined,
+              title: 'No wearable assigned',
+              description:
+                  'Monitoring will appear when a wearable is assigned.',
+            ),
+          );
+        }
+        return _WearableMonitoring(key: ValueKey(id), deviceId: id);
+      },
+    );
+  }
+}
+
+class _WearableMonitoring extends StatefulWidget {
+  final String deviceId;
+  const _WearableMonitoring({super.key, required this.deviceId});
+
+  @override
+  State<_WearableMonitoring> createState() => _WearableMonitoringState();
+}
+
+class _WearableMonitoringState extends State<_WearableMonitoring> {
+  final _service = DeviceService();
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _device;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _events;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _device = _service.watchDevice(widget.deviceId);
+    _events = _service.watchEvents(widget.deviceId);
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  String _number(dynamic value, String unit) =>
+      value is num ? '${value.toStringAsFixed(2)} $unit' : 'Unavailable';
+
+  String _date(dynamic value) => value is Timestamp
+      ? value.toDate().toLocal().toString().split('.').first
+      : 'Unavailable';
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+      stream: _device,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const _DoctorCard(child: Text('Wearable access unavailable.'));
+        }
+        if (!snapshot.hasData) {
+          return const _DoctorCard(child: LinearProgressIndicator());
+        }
+        if (snapshot.data!.metadata.isFromCache) {
+          return const _DoctorCard(
+            child: Text('Waiting for server-confirmed readings.'),
+          );
+        }
+        final data = snapshot.data!.data();
+        if (data == null) {
+          return const _DoctorCard(
+            child: Text('No wearable readings received yet.'),
+          );
+        }
+        final online = _service.isDeviceOnline(data);
+        final low = data['lowMotion'];
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _DoctorCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Wearable monitoring',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 12),
+                  Text('Device: ${widget.deviceId}'),
+                  Text(
+                    online ? 'Online' : 'Offline — last recorded readings',
+                    style: TextStyle(
+                      color: online ? AppColors.teal : AppColors.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text('Last synchronization: ${_date(data['lastSeen'])}'),
+                  Text(
+                    'Last movement status: ${low is bool ? (low ? 'Low movement' : 'Not classified as low movement') : 'Unavailable'}',
+                  ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Prototype movement measurements — not a clinical freezing-of-gait diagnosis.',
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 14,
+              runSpacing: 14,
+              children: [
+                SizedBox(
+                  width: 280,
+                  child: _DoctorMetric(
+                    icon: Icons.speed,
+                    label: 'Acceleration magnitude',
+                    value: _number(data['accelMagnitude'], 'g'),
+                  ),
+                ),
+                SizedBox(
+                  width: 280,
+                  child: _DoctorMetric(
+                    icon: Icons.rotate_right,
+                    label: 'Gyroscope magnitude',
+                    value: _number(data['gyroMagnitude'], '°/s'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            _DoctorCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Recent movement events',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const Text('Latest 50 recorded events'),
+                  const Divider(height: 28),
+                  StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                    stream: _events,
+                    builder: (context, events) {
+                      if (events.hasError)
+                        return const Text('Event history unavailable.');
+                      if (!events.hasData)
+                        return const LinearProgressIndicator();
+                      if (events.data!.metadata.isFromCache)
+                        return const Text(
+                          'Waiting for server-confirmed events.',
+                        );
+                      final docs = events.data!.docs;
+                      if (docs.isEmpty)
+                        return const Text('No movement events recorded yet.');
+                      return Column(
+                        children: [
+                          for (final doc in docs)
+                            ListTile(
+                              leading: const Icon(
+                                Icons.monitor_heart_outlined,
+                                color: AppColors.teal,
+                              ),
+                              title: Text(
+                                doc.data()['eventType'] == 'low_movement_cue'
+                                    ? 'Low-movement cue'
+                                    : 'Movement event',
+                              ),
+                              subtitle: Text(_date(doc.data()['timestamp'])),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }
