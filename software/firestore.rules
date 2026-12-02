@@ -399,12 +399,24 @@ match /caregiverPatientLinks/{connectionId} {
         && get(path).data.status == 'accepted';
     }
 
+    function isAcceptedCaregiver(patientId) {
+  let path = /databases/$(database)/documents/caregiverPatientLinks/$(patientId + '_' + request.auth.uid);
+
+  return isCaregiver()
+    && exists(path)
+    && get(path).data.patientId == patientId
+    && get(path).data.caregiverId == request.auth.uid
+    && get(path).data.status == 'accepted';
+}
+
     // Patient-device assignment (managed through Firebase Console)
     match /patientDeviceLinks/{patientId} {
-      allow get: if (isPatient() && isOwner(patientId))
-        || isAcceptedDoctor(patientId);
-      allow list, create, update, delete: if false;
-    }
+  allow get: if (isPatient() && isOwner(patientId))
+    || isAcceptedDoctor(patientId)
+    || isAcceptedCaregiver(patientId);
+
+  allow list, create, update, delete: if false;
+}
 
     // Reverse assignment (managed through Firebase Console)
     match /devicePatientLinks/{deviceId} {
@@ -434,6 +446,17 @@ match /caregiverPatientLinks/{connectionId} {
         && isAcceptedDoctor(get(path).data.patientId);
     }
 
+function isAssignedCaregiver(deviceId) {
+  let path = /databases/$(database)/documents/devicePatientLinks/$(deviceId);
+
+  return isCaregiver()
+    && exists(path)
+    && get(path).data.patientId is string
+    && hasMatchingAssignment(
+      get(path).data.patientId, deviceId
+    )
+    && isAcceptedCaregiver(get(path).data.patientId);
+}
     // ESP32 monitoring data
     match /devices/{deviceId} {
 
@@ -472,8 +495,9 @@ match /caregiverPatientLinks/{connectionId} {
         && request.resource.data.cueActive is bool;
 
       allow get: if (isDevice() && deviceId == 'esp32_001')
-        || isAssignedPatient(deviceId)
-        || isAssignedDoctor(deviceId);
+  || isAssignedPatient(deviceId)
+  || isAssignedDoctor(deviceId)
+  || isAssignedCaregiver(deviceId);
 
       allow list, delete: if false;
 
@@ -498,8 +522,9 @@ match /caregiverPatientLinks/{connectionId} {
             == 'low_movement_cue';
 
         allow read: if (isDevice() && deviceId == 'esp32_001')
-          || isAssignedPatient(deviceId)
-          || isAssignedDoctor(deviceId);
+  || isAssignedPatient(deviceId)
+  || isAssignedDoctor(deviceId)
+  || isAssignedCaregiver(deviceId);
 
         allow update, delete: if false;
       }

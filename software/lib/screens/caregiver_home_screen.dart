@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
@@ -111,6 +112,9 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
           if (!snapshot.hasData) {
             return const Center(child: CircularProgressIndicator());
           }
+          if (snapshot.data!.metadata.isFromCache || snapshot.data!.metadata.hasPendingWrites) {
+            return const Text('Waiting for server confirmation of connections.');
+          }
           final docs = snapshot.data!.docs;
           if (docs.isEmpty) {
             return const _CareCard(
@@ -150,6 +154,13 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                         ),
                         subtitle: Text(label),
                       ),
+                      if (status == 'accepted' && data['patientId'] is String && !_busy.contains(doc.id)) ...[
+                        _CarePatientMonitoring(
+                          key: ValueKey(doc.id),
+                          patientId: data['patientId'] as String,
+                        ),
+                        const SizedBox(height: 12),
+                      ],
                       OutlinedButton(
                         onPressed: _busy.contains(doc.id)
                             ? null
@@ -184,7 +195,10 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
   void initState() {
     super.initState();
     _profile = _loadProfile();
-    _connections = _service.watchMyConnections();
+    _connections = FirebaseFirestore.instance
+        .collection('caregiverPatientLinks')
+        .where('caregiverId', isEqualTo: FirebaseAuth.instance.currentUser!.uid)
+        .snapshots(includeMetadataChanges: true);
   }
 
   Future<Map<String, dynamic>?> _loadProfile() async {
@@ -448,7 +462,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                 icon: Icons.notifications_none_rounded,
                 title: 'No notifications available',
                 description:
-                    'Notifications are not active yet. Alerts will appear after monitoring and notification services are connected.',
+                    'Push notifications are not active yet. Movement records are available under Patients.',
               ),
             ),
           ],
@@ -521,7 +535,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                   ),
                   const SizedBox(height: 16),
                   const Text(
-                    'Patient monitoring is not active yet',
+                    'Patient wearable monitoring',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 22,
@@ -530,7 +544,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'Monitoring information will become available after patient linking and wearable integration.',
+                    'Open Patients to view wearable readings for approved connections.',
                     style: TextStyle(color: Color(0xFFC3D0DB), height: 1.5),
                   ),
                   const SizedBox(height: 16),
@@ -553,7 +567,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                       builder: (context, snapshot) => _CareMetric(
                         icon: Icons.people_outline,
                         label: 'Linked patients',
-                        value: snapshot.hasError || !snapshot.hasData
+                        value: snapshot.hasError || !snapshot.hasData || snapshot.data!.metadata.isFromCache || snapshot.data!.metadata.hasPendingWrites
                             ? '—'
                             : snapshot.data!.docs
                                   .where(
@@ -594,7 +608,7 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                     children: [
                       const Expanded(
                         child: Text(
-                          'Recent movement events',
+                          'Patient movement records',
                           style: TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.w800,
@@ -603,16 +617,16 @@ class _CaregiverHomeScreenState extends State<CaregiverHomeScreen> {
                         ),
                       ),
                       TextButton(
-                        onPressed: () => _select(2),
-                        child: const Text('View alerts'),
+                        onPressed: () => _select(1),
+                        child: const Text('View patients'),
                       ),
                     ],
                   ),
                   const _CareEmpty(
                     icon: Icons.directions_walk_rounded,
-                    title: 'No monitoring records available',
+                    title: 'View patient event history',
                     description:
-                        'Movement events from linked patients will appear here when monitoring is active.',
+                        'Open an approved patient connection to view recorded low-movement cues.',
                   ),
                 ],
               ),
@@ -1105,4 +1119,132 @@ class _DashboardBackgroundPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DashboardBackgroundPainter oldDelegate) =>
       false;
+}
+
+
+// Only mounted for a server-confirmed accepted connection.
+class _CarePatientMonitoring extends StatefulWidget {
+  final String patientId;
+  const _CarePatientMonitoring({super.key, required this.patientId});
+
+  @override
+  State<_CarePatientMonitoring> createState() => _CarePatientMonitoringState();
+}
+
+class _CarePatientMonitoringState extends State<_CarePatientMonitoring> {
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _assignment;
+
+  @override
+  void initState() {
+    super.initState();
+    _assignment = FirebaseFirestore.instance.collection('patientDeviceLinks')
+        .doc(widget.patientId).snapshots(includeMetadataChanges: true);
+  }
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+    stream: _assignment,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return const Text('Wearable access unavailable.');
+      if (!snapshot.hasData || snapshot.data!.metadata.isFromCache || snapshot.data!.metadata.hasPendingWrites) {
+        return const Text('Waiting for server-confirmed wearable assignment.');
+      }
+      final id = snapshot.data!.data()?['deviceId'];
+      if (id is! String || id.isEmpty) return const Text('No wearable assigned to this patient.');
+      return _CareWearable(key: ValueKey(id), deviceId: id);
+    },
+  );
+}
+
+class _CareWearable extends StatefulWidget {
+  final String deviceId;
+  const _CareWearable({super.key, required this.deviceId});
+
+  @override
+  State<_CareWearable> createState() => _CareWearableState();
+}
+
+class _CareWearableState extends State<_CareWearable> {
+  late final Stream<DocumentSnapshot<Map<String, dynamic>>> _device;
+  late final Stream<QuerySnapshot<Map<String, dynamic>>> _events;
+  late final Timer _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    final ref = FirebaseFirestore.instance.collection('devices').doc(widget.deviceId);
+    _device = ref.snapshots(includeMetadataChanges: true);
+    _events = ref.collection('events').orderBy('timestamp', descending: true)
+        .limit(50).snapshots(includeMetadataChanges: true);
+    _timer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer.cancel();
+    super.dispose();
+  }
+
+  String _number(dynamic value, String unit) => value is num
+      ? '${value.toStringAsFixed(2)} $unit' : 'Unavailable';
+
+  String _date(dynamic value) => value is Timestamp
+      ? value.toDate().toLocal().toString().split('.').first : 'Unavailable';
+
+  @override
+  Widget build(BuildContext context) => StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+    stream: _device,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) return const Text('Wearable readings unavailable or access revoked.');
+      if (!snapshot.hasData || snapshot.data!.metadata.isFromCache || snapshot.data!.metadata.hasPendingWrites) {
+        return const Text('Waiting for server-confirmed wearable readings.');
+      }
+      final data = snapshot.data!.data();
+      if (data == null) return const Text('No wearable readings received yet.');
+      final seen = data['lastSeen'];
+      final age = seen is Timestamp ? DateTime.now().difference(seen.toDate()).inSeconds : -1;
+      final online = data['deviceStatus'] == 'online' && age >= 0 && age < 20;
+      final motion = data['lowMotion'];
+      return Container(
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(color: _CarePalette.mist, borderRadius: BorderRadius.circular(18)),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Text(online ? 'Wearable online' : 'Wearable offline', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18)),
+          const SizedBox(height: 8),
+          Text('Device: ${widget.deviceId}'),
+          Text('Last sync: ${_date(seen)}'),
+          const SizedBox(height: 12),
+          Text(online ? 'Latest readings' : 'Last received readings'),
+          Text('Accelerometer: ${_number(data['accelMagnitude'], 'g')}'),
+          Text('Gyroscope: ${_number(data['gyroMagnitude'], '°/s')}'),
+          Text('Movement: ${!online || motion is! bool ? 'Unavailable' : motion ? 'Low movement' : 'Low movement not indicated'}'),
+          const SizedBox(height: 12),
+          const Text('Prototype movement monitoring only; not freezing-of-gait detection.'),
+          const Divider(height: 28),
+          const Text('Recent movement events', style: TextStyle(fontWeight: FontWeight.w700)),
+          StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: _events,
+            builder: (context, events) {
+              if (events.hasError) return const Text('Event history unavailable or access revoked.');
+              if (!events.hasData || events.data!.metadata.isFromCache || events.data!.metadata.hasPendingWrites) {
+                return const Text('Waiting for server-confirmed events.');
+              }
+              final docs = events.data!.docs;
+              if (docs.isEmpty) return const Text('No movement events recorded.');
+              return Column(children: docs.map((doc) {
+                final event = doc.data();
+                return ListTile(contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.directions_walk_rounded, color: _CarePalette.blue),
+                  title: Text(event['eventType'] == 'low_movement_cue' ? 'Low-movement cue' : 'Movement event'),
+                  subtitle: Text(_date(event['timestamp'])),
+                );
+              }).toList());
+            },
+          ),
+        ]),
+      );
+    },
+  );
 }
