@@ -1,58 +1,56 @@
-# GaitSense — Hardware Development
+# GaitSense Firmware
 
-**Project:** IoT-Based Wearable System for Real-Time Gait Anomaly Detection and Sensory Cueing
-
-**Project ID:** FYP-26F-0065
+IoT-Based Wearable System for Real-Time Gait Anomaly Detection and Sensory Cueing.
 
 ## Hardware Components
 
 - ESP32 DevKit V1
-- MPU accelerometer and gyroscope module
-- LED with 220Ω resistor
-- Breadboard and jumper wires
-- 3V vibration motor (pending integration)
-- Compatible motor driver (pending integration)
+- MPU6050 accelerometer and gyroscope
+- LED for temporary sensory cueing
+- Vibration motor and compatible motor driver (pending integration)
 
-## Hardware Objectives
+## Implemented Features
 
-1. Collect motion data using the MPU sensor.
-2. Process acceleration and gyroscope measurements using ESP32.
-3. Detect movement patterns using rule-based algorithms.
-4. Identify possible freezing-of-gait-like events in later development.
-5. Provide sensory feedback through vibration.
-6. Send motion events to Firebase.
+- Real-time motion sensing using MPU6050.
+- Target sampling frequency of 50 Hz.
+- Window-based movement analysis.
+- Rule-based identification of active-to-low-movement transitions.
+- Automatic LED cue activation.
+- Secure Firebase authentication and HTTPS communication.
+- Sensor measurements and device heartbeat uploaded to Firestore.
+- Movement event logging.
+- Wi-Fi reconnection and temporary offline event buffering.
+- Integration with the Flutter patient dashboard.
 
-## Current Progress
+## Firmware Structure
 
-- Successfully configured and programmed the ESP32.
-- Established I²C communication with the MPU sensor using GPIO 21 (SDA) and GPIO 22 (SCL).
-- Implemented real-time accelerometer and gyroscope readings.
-- Configured a target sampling frequency of 50 Hz.
-- Implemented motion analysis using mean, variance, and standard deviation.
-- Developed preliminary rule-based detection for active and low-motion states.
-- Implemented automatic LED cueing when sustained low motion follows active movement.
-- Successfully tested live sensor visualization using Arduino Serial Plotter.
-- Added code for combined plotting and LED cueing; final integrated testing is pending.
-- Uploaded the current Arduino firmware to GitHub.
+- `gaitsense.ino` — Original standalone movement-monitoring firmware.
+- `gaitsense_integrated/gaitsense_integrated.ino` — Firebase-integrated firmware.
+- `gaitsense_integrated/firebase_cert.h` — TLS root certificates.
+- `gaitsense_integrated/secrets.example.h` — Configuration template.
+- `simulation/` — Initial motion simulation files.
 
-## Current Detection Method
+## Configuration
 
-The ESP32 continuously collects motion measurements from the MPU sensor.
+1. Install Arduino IDE and ESP32 board support.
+2. Install the ArduinoJson library.
+3. Open the integrated firmware sketch.
+4. Copy `secrets.example.h` to `secrets.h`.
+5. Configure authorized Wi-Fi and Firebase device credentials.
+6. Select the appropriate ESP32 board and COM port.
+7. Compile and upload the firmware.
 
-The firmware analyzes these readings in windows of 50 samples and calculates statistical features to classify movement.
+Private credentials must never be committed to GitHub.
 
-When active movement is followed by two consecutive windows of low motion, the system triggers an LED cue.
+## Current Prototype Status
 
-**Note:** The current prototype detects general motion transitions. It does not yet reliably distinguish freezing of gait from normal stopping.
+The prototype successfully demonstrates motion sensing, low-movement recognition, temporary LED cueing, cloud communication and patient dashboard integration.
 
-## Pending Tasks
+## Current Limitations
 
-- Verify the combined firmware on the ESP32.
-- Integrate the vibration motor with a suitable driver and power supply.
-- Implement Firebase event logging.
-- Improve the algorithm to recognize gait-specific movement patterns.
-- Test and validate the complete wearable prototype.
-
-## Firmware
-
-The Arduino source code is available in `gaitsense.ino`.
+- Clinical Freezing of Gait detection is not yet implemented or validated.
+- LED is temporarily used instead of a vibration motor.
+- Offline event buffering is volatile.
+- Automatic monitoring sessions are pending.
+- Historical prediction and clinical analytics are pending.
+- Access-control and extended reliability testing remain pending.

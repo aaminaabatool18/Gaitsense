@@ -86,7 +86,7 @@ class AppTheme {
           foregroundColor: AppColors.white,
           disabledBackgroundColor: AppColors.border,
           disabledForegroundColor: AppColors.textSecondary,
-          minimumSize: const Size.fromHeight(54),
+          minimumSize: const Size(88, 54),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),

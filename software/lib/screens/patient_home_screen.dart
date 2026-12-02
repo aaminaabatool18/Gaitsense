@@ -1,11 +1,20 @@
+import 'dart:async';
+import '../services/device_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../services/monitoring_service.dart';
 import '../models/monitoring_session.dart';
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 
 import '../theme/app_theme.dart';
 import 'my_doctor_screen.dart';
+import 'my_caregivers_screen.dart';
+
+class _PatientPalette {
+  static const blue = Color(0xFF496F94);
+  static const mist = Color(0xFFE4ECF3);
+}
 
 class PatientHomeScreen extends StatefulWidget {
   const PatientHomeScreen({super.key});
@@ -16,6 +25,97 @@ class PatientHomeScreen extends StatefulWidget {
 
 class _PatientHomeScreenState extends State<PatientHomeScreen> {
   int _selectedIndex = 0;
+  final DeviceService _deviceService = DeviceService();
+  StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _deviceSub;
+  StreamSubscription<QuerySnapshot<Map<String, dynamic>>>? _eventSub;
+  Timer? _heartbeat;
+  String? _deviceId;
+  Map<String, dynamic>? _deviceData;
+  List<QueryDocumentSnapshot<Map<String, dynamic>>>? _events;
+  bool _deviceLoading = true;
+  bool _deviceError = false;
+  bool _eventError = false;
+  bool _cached = true;
+
+  bool get _online =>
+      !_cached && !_deviceError && _deviceService.isDeviceOnline(_deviceData);
+  String get _connection => _deviceLoading
+      ? 'Loading...'
+      : _deviceError
+      ? 'Unavailable'
+      : _deviceId == null
+      ? 'Not assigned'
+      : _online
+      ? 'Connected'
+      : 'Not connected';
+
+  Future<void> _loadDevice() async {
+    try {
+      final id = await _deviceService.getAssignedDeviceId();
+      if (!mounted) return;
+      setState(() {
+        _deviceId = id;
+        _deviceLoading = id != null;
+      });
+      if (id == null) return;
+      _deviceSub = FirebaseFirestore.instance
+          .collection('devices')
+          .doc(id)
+          .snapshots(includeMetadataChanges: true)
+          .listen(
+            (snapshot) {
+              if (!mounted) return;
+              setState(() {
+                _deviceData = snapshot.data();
+                _cached = snapshot.metadata.isFromCache;
+                _deviceLoading = false;
+                _deviceError = false;
+              });
+            },
+            onError: (Object error) {
+              if (mounted)
+                setState(() {
+                  _deviceError = true;
+                  _deviceLoading = false;
+                  _deviceData = null;
+                });
+            },
+          );
+      _eventSub = _deviceService
+          .watchEvents(id)
+          .listen(
+            (snapshot) {
+              if (mounted)
+                setState(() {
+                  _events = snapshot.docs;
+                  _eventError = false;
+                });
+            },
+            onError: (Object error) {
+              if (mounted)
+                setState(() {
+                  _eventError = true;
+                  _events = null;
+                });
+            },
+          );
+    } catch (_) {
+      if (mounted)
+        setState(() {
+          _deviceError = true;
+          _deviceLoading = false;
+        });
+    }
+  }
+
+  @override
+  void dispose() {
+    _heartbeat?.cancel();
+    _deviceSub?.cancel();
+    _eventSub?.cancel();
+    super.dispose();
+  }
+
   late final Future<Map<String, dynamic>?> _profileFuture;
 
   final MonitoringService _monitoringService = MonitoringService();
@@ -25,14 +125,16 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
     'Sessions',
     'Device',
     'My Doctor',
+    'My Caregivers',
     'Profile',
   ];
 
   static const _icons = [
-    Icons.dashboard_outlined,
-    Icons.history_rounded,
+    Icons.home_outlined,
+    Icons.bar_chart_rounded,
     Icons.watch_outlined,
     Icons.medical_services_outlined,
+    Icons.people_outline_rounded,
     Icons.person_outline_rounded,
   ];
 
@@ -40,6 +142,10 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
   void initState() {
     super.initState();
     _profileFuture = _loadProfile();
+    _loadDevice();
+    _heartbeat = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (mounted) setState(() {});
+    });
   }
 
   Future<Map<String, dynamic>?> _loadProfile() async {
@@ -76,78 +182,165 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
           builder: (context, constraints) {
             final desktop = constraints.maxWidth >= 850;
 
-            return Scaffold(
-              backgroundColor: AppColors.background,
-              body: Row(
-                children: [
-                  if (desktop)
-                    _DesktopSidebar(
-                      selectedIndex: _selectedIndex,
-                      name: name,
-                      email: email,
-                      onSelect: (index) {
-                        setState(() => _selectedIndex = index);
-                      },
-                      onSignOut: _signOut,
-                    ),
-                  Expanded(
-                    child: Column(
-                      children: [
-                        _TopBar(
-                          title: _titles[_selectedIndex],
-                          desktop: desktop,
-                          onSignOut: _signOut,
-                        ),
-                        Expanded(
-                          child: SingleChildScrollView(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: desktop ? 36 : 18,
-                              vertical: desktop ? 30 : 22,
-                            ),
-                            child: Center(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 1120,
-                                ),
-                                child: _buildPage(
-                                  name: name,
-                                  email: email,
-                                  profile: profile,
-                                  profileLoading:
-                                      snapshot.connectionState ==
-                                      ConnectionState.waiting,
-                                  profileError: snapshot.hasError,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
+            return Theme(
+              data: Theme.of(context).copyWith(
+                colorScheme: Theme.of(context).colorScheme.copyWith(
+                  primary: _PatientPalette.blue,
+                  secondary: _PatientPalette.blue,
+                ),
+                textButtonTheme: TextButtonThemeData(
+                  style: TextButton.styleFrom(
+                    foregroundColor: _PatientPalette.blue,
+                  ),
+                ),
+                textTheme: GoogleFonts.plusJakartaSansTextTheme(
+                  Theme.of(context).textTheme,
+                ),
+              ),
+              child: Scaffold(
+                backgroundColor: const Color(0xFFF5F1EB),
+                body: Container(
+                  decoration: const BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        Color(0xFFFFFCF7),
+                        Color(0xFFF0E9E0),
+                        Color(0xFFE4ECF3),
                       ],
                     ),
                   ),
-                ],
-              ),
-              bottomNavigationBar: desktop
-                  ? null
-                  : NavigationBar(
-                      backgroundColor: AppColors.white,
-                      indicatorColor: AppColors.tealLight,
-                      selectedIndex: _selectedIndex,
-                      onDestinationSelected: (index) {
-                        setState(() => _selectedIndex = index);
-                      },
-                      destinations: List.generate(
-                        _titles.length,
-                        (index) => NavigationDestination(
-                          icon: Icon(_icons[index]),
-                          selectedIcon: Icon(
-                            _icons[index],
-                            color: AppColors.teal,
+                  child: CustomPaint(
+                    painter: const _DashboardBackgroundPainter(),
+                    child: SafeArea(
+                      child: Row(
+                        children: [
+                          if (desktop)
+                            _DesktopSidebar(
+                              selectedIndex: _selectedIndex,
+                              name: name,
+                              email: email,
+                              onSelect: (index) {
+                                setState(() => _selectedIndex = index);
+                              },
+                              onSignOut: _signOut,
+                            ),
+                          Expanded(
+                            child: Column(
+                              children: [
+                                if (_selectedIndex != 0 || desktop)
+                                  _TopBar(
+                                    title: _titles[_selectedIndex],
+                                    desktop: desktop,
+                                    onSignOut: _signOut,
+                                  ),
+                                Expanded(
+                                  child: SingleChildScrollView(
+                                    padding: EdgeInsets.symmetric(
+                                      horizontal: desktop ? 36 : 18,
+                                      vertical: desktop ? 24 : 16,
+                                    ),
+                                    child: Center(
+                                      child: ConstrainedBox(
+                                        constraints: const BoxConstraints(
+                                          maxWidth: 1120,
+                                        ),
+                                        child: _buildPage(
+                                          name: name,
+                                          email: email,
+                                          profile: profile,
+                                          profileLoading:
+                                              snapshot.connectionState ==
+                                              ConnectionState.waiting,
+                                          profileError: snapshot.hasError,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                          label: _titles[index],
-                        ),
+                        ],
                       ),
                     ),
+                  ),
+                ),
+                bottomNavigationBar: desktop
+                    ? null
+                    : SafeArea(
+                        child: Container(
+                          margin: const EdgeInsets.fromLTRB(12, 4, 12, 10),
+                          padding: const EdgeInsets.all(5),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(40),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x15345471),
+                                blurRadius: 18,
+                                offset: Offset(0, 5),
+                              ),
+                            ],
+                          ),
+                          child: Row(
+                            children: List.generate(_titles.length - 1, (
+                              index,
+                            ) {
+                              final selected = index == _selectedIndex;
+                              return Expanded(
+                                flex: selected ? 2 : 1,
+                                child: Tooltip(
+                                  message: _titles[index],
+                                  child: Material(
+                                    color: selected
+                                        ? _PatientPalette.blue
+                                        : Colors.transparent,
+                                    borderRadius: BorderRadius.circular(30),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(30),
+                                      onTap: () => setState(
+                                        () => _selectedIndex = index,
+                                      ),
+                                      child: SizedBox(
+                                        height: 48,
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              _icons[index],
+                                              size: 22,
+                                              color: selected
+                                                  ? Colors.white
+                                                  : AppColors.midnight,
+                                            ),
+                                            if (selected)
+                                              Text(
+                                                index == 0
+                                                    ? 'Home'
+                                                    : _titles[index],
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 10,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                              ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              );
+                            }),
+                          ),
+                        ),
+                      ),
+              ),
             );
           },
         );
@@ -165,7 +358,11 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
     switch (_selectedIndex) {
       case 0:
         return _OverviewPage(
+          connection: _connection,
+          eventCount: _events?.length,
           name: name,
+          onOpenDoctor: () => setState(() => _selectedIndex = 3),
+          onOpenProfile: () => setState(() => _selectedIndex = 5),
           monitoringService: _monitoringService,
           onOpenSessions: () {
             setState(() => _selectedIndex = 1);
@@ -177,10 +374,19 @@ class _PatientHomeScreenState extends State<PatientHomeScreen> {
       case 1:
         return _SessionsPage(monitoringService: _monitoringService);
       case 2:
-        return const _DevicePage();
+        return _DevicePage(
+          connection: _connection,
+          online: _online,
+          data: _deviceData,
+          events: _events,
+          eventError: _eventError,
+          assigned: _deviceId != null,
+        );
       case 3:
         return const MyDoctorScreen();
       case 4:
+        return const MyCaregiversScreen();
+      case 5:
         return _ProfilePage(
           name: name,
           email: email,
@@ -211,18 +417,30 @@ class _DesktopSidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const labels = ['Overview', 'Sessions', 'Device', 'My Doctor', 'Profile'];
+    const labels = [
+      'Overview',
+      'Sessions',
+      'Device',
+      'My Doctor',
+      'My Caregivers',
+      'Profile',
+    ];
     const icons = [
-      Icons.dashboard_outlined,
-      Icons.history_rounded,
+      Icons.home_outlined,
+      Icons.bar_chart_rounded,
       Icons.watch_outlined,
       Icons.medical_services_outlined,
+      Icons.people_outline_rounded,
       Icons.person_outline_rounded,
     ];
 
     return Container(
       width: 252,
-      color: AppColors.midnight,
+      margin: const EdgeInsets.fromLTRB(14, 14, 0, 14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(28),
+      ),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -233,14 +451,14 @@ class _DesktopSidebar extends StatelessWidget {
                 children: [
                   Icon(
                     Icons.monitor_heart_outlined,
-                    color: Color(0xFF7BD6D0),
+                    color: Color(0xFF496F94),
                     size: 30,
                   ),
                   SizedBox(width: 11),
                   Text(
                     'GaitSense',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: AppColors.midnight,
                       fontSize: 23,
                       fontWeight: FontWeight.w800,
                     ),
@@ -253,7 +471,7 @@ class _DesktopSidebar extends StatelessWidget {
               child: Text(
                 'PATIENT WORKSPACE',
                 style: TextStyle(
-                  color: Color(0xFF91A4B7),
+                  color: AppColors.textSecondary,
                   fontSize: 10,
                   letterSpacing: 1.7,
                   fontWeight: FontWeight.w700,
@@ -261,68 +479,73 @@ class _DesktopSidebar extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 18),
-            ...List.generate(labels.length, (index) {
-              final selected = index == selectedIndex;
+            Expanded(
+              child: ListView.builder(
+                padding: EdgeInsets.zero,
+                itemCount: labels.length,
+                itemBuilder: (context, index) {
+                  final selected = index == selectedIndex;
 
-              return Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 3,
-                ),
-                child: Material(
-                  color: selected
-                      ? const Color(0xFF35475B)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(12),
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(12),
-                    onTap: () => onSelect(index),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 15,
-                        vertical: 14,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            icons[index],
-                            size: 21,
-                            color: selected
-                                ? const Color(0xFF7BD6D0)
-                                : const Color(0xFFB8C5D1),
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 13,
+                      vertical: 3,
+                    ),
+                    child: Material(
+                      color: selected
+                          ? _PatientPalette.mist
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: () => onSelect(index),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 15,
+                            vertical: 14,
                           ),
-                          const SizedBox(width: 14),
-                          Text(
-                            labels[index],
-                            style: TextStyle(
-                              fontWeight: selected
-                                  ? FontWeight.w700
-                                  : FontWeight.w500,
-                              color: selected
-                                  ? Colors.white
-                                  : const Color(0xFFB8C5D1),
-                            ),
+                          child: Row(
+                            children: [
+                              Icon(
+                                icons[index],
+                                size: 21,
+                                color: selected
+                                    ? _PatientPalette.blue
+                                    : AppColors.textSecondary,
+                              ),
+                              const SizedBox(width: 14),
+                              Text(
+                                labels[index],
+                                style: TextStyle(
+                                  fontWeight: selected
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: selected
+                                      ? AppColors.midnight
+                                      : AppColors.textSecondary,
+                                ),
+                              ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              );
-            }),
-            const Spacer(),
-            const Divider(color: Color(0xFF35475B)),
+                  );
+                },
+              ),
+            ),
+            const Divider(color: Color(0xFFE4ECF3)),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 15, 20, 8),
               child: Row(
                 children: [
                   CircleAvatar(
                     radius: 19,
-                    backgroundColor: const Color(0xFF35475B),
+                    backgroundColor: _PatientPalette.mist,
                     child: Text(
                       name.isNotEmpty ? name[0].toUpperCase() : 'P',
                       style: const TextStyle(
-                        color: Color(0xFF7BD6D0),
+                        color: Color(0xFF496F94),
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -337,7 +560,7 @@ class _DesktopSidebar extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Colors.white,
+                            color: AppColors.midnight,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -346,7 +569,7 @@ class _DesktopSidebar extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Color(0xFF91A4B7),
+                            color: AppColors.textSecondary,
                             fontSize: 11,
                           ),
                         ),
@@ -363,7 +586,7 @@ class _DesktopSidebar extends StatelessWidget {
                 icon: const Icon(Icons.logout_rounded),
                 label: const Text('Sign out'),
                 style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFFD5DFE8),
+                  foregroundColor: _PatientPalette.blue,
                 ),
               ),
             ),
@@ -390,14 +613,14 @@ class _TopBar extends StatelessWidget {
     return Container(
       height: 70,
       padding: EdgeInsets.symmetric(horizontal: desktop ? 36 : 18),
-      decoration: const BoxDecoration(
-        color: AppColors.white,
-        border: Border(bottom: BorderSide(color: AppColors.border)),
-      ),
+      decoration: const BoxDecoration(color: Color(0xFFF5F1EB)),
       child: Row(
         children: [
           if (!desktop) ...[
-            const Icon(Icons.monitor_heart_outlined, color: AppColors.teal),
+            const Icon(
+              Icons.monitor_heart_outlined,
+              color: _PatientPalette.blue,
+            ),
             const SizedBox(width: 10),
           ],
           Text(
@@ -432,75 +655,187 @@ class _TopBar extends StatelessWidget {
 }
 
 class _OverviewPage extends StatelessWidget {
+  final String connection;
+  final int? eventCount;
   final String name;
   final MonitoringService monitoringService;
-  final VoidCallback onOpenSessions;
-  final VoidCallback onOpenDevice;
-
+  final VoidCallback onOpenSessions, onOpenDevice, onOpenDoctor, onOpenProfile;
   const _OverviewPage({
+    required this.connection,
+    required this.eventCount,
     required this.name,
     required this.monitoringService,
     required this.onOpenSessions,
     required this.onOpenDevice,
+    required this.onOpenDoctor,
+    required this.onOpenProfile,
   });
 
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 850;
-
+    final metrics = Container(
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: _CompactMetric(
+              icon: Icons.directions_walk,
+              value: eventCount == null
+                  ? '—'
+                  : eventCount == 50
+                  ? '50+'
+                  : '$eventCount',
+              label: 'Recent events',
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: _CompactMetric(
+              icon: Icons.calendar_today_outlined,
+              value: '${monitoringService.totalSessions}',
+              label: 'Sessions',
+            ),
+          ),
+          const SizedBox(width: 7),
+          Expanded(
+            child: _CompactMetric(
+              icon: Icons.schedule,
+              value:
+                  '${monitoringService.getSessions().fold<int>(0, (total, session) => total + session.endTime.difference(session.startTime).inSeconds) ~/ 60} min',
+              label: 'Duration',
+            ),
+          ),
+        ],
+      ),
+    );
+    final actions = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _SectionTitle('Quick Actions'),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _QuickAction(
+                icon: Icons.watch_outlined,
+                label: 'My Device',
+                onTap: onOpenDevice,
+              ),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: _QuickAction(
+                icon: Icons.bar_chart_rounded,
+                label: 'View Sessions',
+                onTap: onOpenSessions,
+              ),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: _QuickAction(
+                icon: Icons.medical_services_outlined,
+                label: 'My Doctor',
+                onTap: onOpenDoctor,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+    final overview = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(child: _SectionTitle('My Overview')),
+            TextButton(
+              onPressed: onOpenSessions,
+              child: const Text(
+                'See all',
+                style: TextStyle(color: _PatientPalette.blue),
+              ),
+            ),
+          ],
+        ),
+        _DeviceHero(onOpenDevice: onOpenDevice, connection: connection),
+        const SizedBox(height: 8),
+        metrics,
+        const SizedBox(height: 18),
+        actions,
+      ],
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const _Eyebrow('YOUR OVERVIEW'),
-        const SizedBox(height: 8),
-        Text(
-          'Welcome back, $name',
-          style: TextStyle(
-            color: AppColors.midnight,
-            fontSize: wide ? 30 : 25,
-            fontWeight: FontWeight.w800,
-          ),
+        Row(
+          children: [
+            CircleAvatar(
+              radius: 23,
+              backgroundColor: _PatientPalette.mist,
+              child: Text(
+                name[0].toUpperCase(),
+                style: const TextStyle(
+                  color: _PatientPalette.blue,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Hello, ${name.split(' ').first}',
+                    style: const TextStyle(
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      color: AppColors.midnight,
+                    ),
+                  ),
+                  const Text(
+                    'Patient',
+                    style: TextStyle(color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              onPressed: onOpenProfile,
+              tooltip: 'Profile',
+              icon: const Icon(Icons.person_outline),
+            ),
+            IconButton(
+              onPressed: () => FirebaseAuth.instance.signOut(),
+              tooltip: 'Sign out',
+              icon: const Icon(Icons.logout_rounded),
+            ),
+          ],
         ),
-        const SizedBox(height: 8),
-        const Text(
-          'Your walking activity and wearable information, all in one place.',
-          style: TextStyle(color: AppColors.textSecondary),
-        ),
-        const SizedBox(height: 26),
-        _DeviceHero(onOpenDevice: onOpenDevice),
-        const SizedBox(height: 24),
-        const _SectionTitle('Activity overview'),
-        const SizedBox(height: 14),
+        const SizedBox(height: 16),
         LayoutBuilder(
           builder: (context, constraints) {
-            final eventsCard = _MetricCard(
-              title: 'Movement events',
-              value: monitoringService.totalMovementEvents.toString(),
-              icon: Icons.directions_walk_rounded,
+            final recent = _RecentActivity(
+              onOpenSessions: onOpenSessions,
+              monitoringService: monitoringService,
             );
-            final sessionsCard = _MetricCard(
-              title: 'Monitoring sessions',
-              value: monitoringService.totalSessions.toString(),
-              icon: Icons.calendar_today_outlined,
-            );
-            if (constraints.maxWidth >= 570) {
+            if (constraints.maxWidth >= 740)
               return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(child: eventsCard),
-                  const SizedBox(width: 14),
-                  Expanded(child: sessionsCard),
+                  Expanded(flex: 3, child: overview),
+                  const SizedBox(width: 24),
+                  Expanded(flex: 2, child: recent),
                 ],
               );
-            }
             return Column(
-              children: [eventsCard, const SizedBox(height: 12), sessionsCard],
+              children: [overview, const SizedBox(height: 20), recent],
             );
           },
-        ),
-        const SizedBox(height: 24),
-        _RecentActivity(
-          onOpenSessions: onOpenSessions,
-          monitoringService: monitoringService,
         ),
       ],
     );
@@ -509,124 +844,273 @@ class _OverviewPage extends StatelessWidget {
 
 class _DeviceHero extends StatelessWidget {
   final VoidCallback onOpenDevice;
-
-  const _DeviceHero({required this.onOpenDevice});
-
+  final String connection;
+  const _DeviceHero({required this.onOpenDevice, required this.connection});
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(25),
-      decoration: BoxDecoration(
-        color: AppColors.midnight,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(Icons.watch_outlined, color: Color(0xFF7BD6D0)),
-              SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  'Wearable device',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 16,
+    return Material(
+      color: _PatientPalette.blue,
+      borderRadius: BorderRadius.circular(24),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onOpenDevice,
+        child: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [Color(0xFF23445F), Color(0xFF527CA0)],
+            ),
+          ),
+          child: CustomPaint(
+            painter: const _HeroWavePainter(),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(30),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              connection == 'Connected'
+                                  ? Icons.link
+                                  : Icons.link_off,
+                              size: 16,
+                              color: _PatientPalette.blue,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              connection,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.midnight,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const Spacer(),
+                      const Icon(
+                        Icons.arrow_outward_rounded,
+                        color: Colors.white,
+                      ),
+                    ],
                   ),
-                ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Monitoring\nYour Gait',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 23,
+                                height: 1.15,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            SizedBox(height: 8),
+                            Text(
+                              'Movement tracking with sensory cueing',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                height: 1.4,
+                              ),
+                            ),
+                            SizedBox(height: 8),
+                            Text(
+                              'Device details →',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            Image.asset(
+                              'assets/images/wearable_refined.png',
+                              height: 138,
+                              fit: BoxFit.contain,
+                              errorBuilder: (context, error, stack) =>
+                                  const Icon(
+                                    Icons.watch_outlined,
+                                    size: 85,
+                                    color: Colors.white,
+                                  ),
+                            ),
+                            const Text(
+                              'Device concept',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 9,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
-              _StatusPill('Not connected'),
-            ],
-          ),
-          const SizedBox(height: 26),
-          const Text(
-            'Your device is not linked yet',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
             ),
           ),
-          const SizedBox(height: 9),
-          const Text(
-            'Device status and monitoring information will appear here '
-            'after your wearable is connected to GaitSense.',
-            style: TextStyle(
-              color: Color(0xFFC3D0DB),
-              height: 1.5,
-              fontSize: 13,
-            ),
-          ),
-          const SizedBox(height: 19),
-          OutlinedButton.icon(
-            onPressed: onOpenDevice,
-            icon: const Icon(Icons.arrow_forward_rounded),
-            label: const Text('View device details'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: Colors.white,
-              side: const BorderSide(color: Color(0xFF718394)),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
-class _MetricCard extends StatelessWidget {
-  final String title;
-  final String value;
-  final IconData icon;
-
-  const _MetricCard({
-    required this.title,
-    required this.value,
-    required this.icon,
-  });
+class _HeroWavePainter extends CustomPainter {
+  const _HeroWavePainter();
 
   @override
-  Widget build(BuildContext context) {
-    return _WhiteCard(
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(13),
-            decoration: BoxDecoration(
-              color: AppColors.tealLight,
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: Icon(icon, color: AppColors.teal),
-          ),
-          const SizedBox(width: 17),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  style: const TextStyle(
-                    fontSize: 29,
-                    fontWeight: FontWeight.w800,
-                    color: AppColors.midnight,
-                  ),
-                ),
-                Text(
-                  title,
-                  style: const TextStyle(
-                    color: AppColors.textSecondary,
-                    fontSize: 13,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final glow = Paint()
+      ..shader =
+          const RadialGradient(
+            colors: [Color(0x554ED5F5), Color(0x004ED5F5)],
+          ).createShader(
+            Rect.fromCircle(center: Offset(w * .77, h * .56), radius: w * .31),
+          );
+    canvas.drawRect(Offset.zero & size, glow);
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = .85;
+    for (var i = 0; i < 12; i++) {
+      final d = i * 2.4;
+      line.color = Color.fromARGB(25 + i * 3, 174, 222, 245);
+      final wave = Path()
+        ..moveTo(-10, h * .91 + d)
+        ..cubicTo(
+          w * .18,
+          h * .70 + d,
+          w * .25,
+          h * 1.04 + d,
+          w * .48,
+          h * .89 + d,
+        )
+        ..cubicTo(
+          w * .72,
+          h * .66 + d,
+          w * .77,
+          h * 1.08 + d,
+          w + 10,
+          h * .70 + d,
+        );
+      canvas.drawPath(wave, line);
+    }
+    for (var i = 0; i < 8; i++) {
+      final d = i * 4.0;
+      line.color = const Color(0x30C4E6FA);
+      final curve = Path()
+        ..moveTo(w * .45, h * .55 + d)
+        ..cubicTo(w * .68, h * .35 + d, w * .83, h * .30 + d, w + 10, -20 + d);
+      canvas.drawPath(curve, line);
+    }
   }
+
+  @override
+  bool shouldRepaint(covariant _HeroWavePainter oldDelegate) => false;
+}
+
+class _CompactMetric extends StatelessWidget {
+  final IconData icon;
+  final String value, label;
+  const _CompactMetric({
+    required this.icon,
+    required this.value,
+    required this.label,
+  });
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 3),
+    decoration: BoxDecoration(
+      color: _PatientPalette.mist,
+      borderRadius: BorderRadius.circular(17),
+    ),
+    child: Column(
+      children: [
+        Icon(icon, color: _PatientPalette.blue, size: 21),
+        const SizedBox(height: 4),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            value,
+            style: const TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w800,
+              color: AppColors.midnight,
+            ),
+          ),
+        ),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11, color: AppColors.midnight),
+        ),
+      ],
+    ),
+  );
+}
+
+class _QuickAction extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  const _QuickAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
+    borderRadius: BorderRadius.circular(20),
+    child: InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: SizedBox(
+        height: 94,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, size: 29, color: _PatientPalette.blue),
+            const SizedBox(height: 8),
+            Text(
+              label,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: AppColors.midnight,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _RecentActivity extends StatelessWidget {
@@ -690,7 +1174,7 @@ class _SessionsPage extends StatelessWidget {
         _WhiteCard(
           child: sessions.isEmpty
               ? const _EmptyState(
-                  icon: Icons.history_rounded,
+                  icon: Icons.bar_chart_rounded,
                   title: 'No sessions available',
                   description:
                       'Monitoring sessions will appear here when wearable data is available.',
@@ -760,7 +1244,7 @@ class _SessionTile extends StatelessWidget {
             contentPadding: EdgeInsets.zero,
             leading: const Icon(
               Icons.directions_walk_rounded,
-              color: AppColors.teal,
+              color: _PatientPalette.blue,
             ),
             title: Text(_dateTime(context, session.startTime)),
             subtitle: Text(
@@ -777,52 +1261,143 @@ class _SessionTile extends StatelessWidget {
 }
 
 class _DevicePage extends StatelessWidget {
-  const _DevicePage();
+  final String connection;
+  final bool online, eventError, assigned;
+  final Map<String, dynamic>? data;
+  final List<QueryDocumentSnapshot<Map<String, dynamic>>>? events;
+  const _DevicePage({
+    required this.connection,
+    required this.online,
+    required this.data,
+    required this.events,
+    required this.eventError,
+    required this.assigned,
+  });
+
+  String reading(String key, String unit) {
+    final value = data?[key];
+    return value is num ? '${value.toStringAsFixed(3)} $unit' : '—';
+  }
+
+  String dateLabel(BuildContext context, dynamic value) {
+    if (value is! Timestamp) return '—';
+    final date = value.toDate().toLocal();
+    final loc = MaterialLocalizations.of(context);
+    return '${loc.formatMediumDate(date)} · ${loc.formatTimeOfDay(TimeOfDay.fromDateTime(date))}';
+  }
 
   @override
   Widget build(BuildContext context) {
-    return const Column(
+    final low = data?['lowMotion'];
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _Eyebrow('WEARABLE MANAGEMENT'),
-        SizedBox(height: 8),
-        _PageHeading(
+        const _Eyebrow('WEARABLE MANAGEMENT'),
+        const SizedBox(height: 8),
+        const _PageHeading(
           title: 'Your wearable',
           subtitle: 'View device connectivity and monitoring status.',
         ),
-        SizedBox(height: 24),
+        const SizedBox(height: 24),
         _WhiteCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _SectionTitle('Device connection'),
-              SizedBox(height: 24),
+              const _SectionTitle('Device connection'),
+              const SizedBox(height: 24),
               _DetailRow(
-                icon: Icons.link_off_rounded,
+                icon: online ? Icons.link : Icons.link_off_rounded,
                 label: 'Connection',
-                value: 'Not connected',
+                value: connection,
               ),
-              Divider(height: 32),
+              const Divider(height: 32),
               _DetailRow(
-                icon: Icons.sensors_off_outlined,
+                icon: Icons.sensors,
                 label: 'Monitoring',
-                value: 'Unavailable',
+                value: !online || low is! bool
+                    ? 'Unavailable'
+                    : low
+                    ? 'Low movement'
+                    : 'Not low movement',
               ),
-              Divider(height: 32),
+              const Divider(height: 32),
               _DetailRow(
                 icon: Icons.schedule_outlined,
                 label: 'Last seen',
-                value: '—',
+                value: dateLabel(context, data?['lastSeen']),
               ),
-              SizedBox(height: 22),
-              Text(
-                'Device information will update when the ESP32 is '
-                'integrated with Firebase.',
-                style: TextStyle(
-                  color: AppColors.textSecondary,
-                  fontSize: 13,
-                  height: 1.5,
-                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        _WhiteCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _SectionTitle(
+                online ? 'Latest readings' : 'Last received readings',
+              ),
+              const SizedBox(height: 20),
+              _DetailRow(
+                icon: Icons.sensors,
+                label: 'Acceleration magnitude',
+                value: reading('accelMagnitude', 'g'),
+              ),
+              const Divider(height: 32),
+              _DetailRow(
+                icon: Icons.rotate_right,
+                label: 'Gyroscope magnitude',
+                value: reading('gyroMagnitude', '°/s'),
+              ),
+              const Divider(height: 32),
+              _DetailRow(
+                icon: Icons.show_chart,
+                label: 'Acceleration deviation',
+                value: reading('accelStd', 'g'),
+              ),
+              const Divider(height: 32),
+              _DetailRow(
+                icon: Icons.show_chart,
+                label: 'Gyroscope deviation',
+                value: reading('gyroStd', '°/s'),
+              ),
+              const SizedBox(height: 16),
+              const Text(
+                'Experimental movement monitoring; not a clinical gait assessment.',
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+        _WhiteCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const _SectionTitle('Recent movement events'),
+              const SizedBox(height: 12),
+              if (eventError)
+                const Text('Could not load events.')
+              else if (!assigned)
+                const Text('No wearable assigned or available.')
+              else if (events == null)
+                const LinearProgressIndicator()
+              else if (events!.isEmpty)
+                const Text('No movement events recorded.')
+              else
+                for (final event in events!)
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(
+                      Icons.notifications_none,
+                      color: _PatientPalette.blue,
+                    ),
+                    title: const Text('Low-movement cue'),
+                    subtitle: Text(
+                      'Uploaded: ${dateLabel(context, event.data()['timestamp'])}',
+                    ),
+                  ),
+              const Text(
+                'Showing up to 50 recent events. Times reflect upload time.',
               ),
             ],
           ),
@@ -877,11 +1452,11 @@ class _ProfilePage extends StatelessWidget {
                 children: [
                   CircleAvatar(
                     radius: 30,
-                    backgroundColor: AppColors.tealLight,
+                    backgroundColor: _PatientPalette.mist,
                     child: Text(
                       name.isNotEmpty ? name[0].toUpperCase() : 'P',
                       style: const TextStyle(
-                        color: AppColors.teal,
+                        color: _PatientPalette.blue,
                         fontSize: 23,
                         fontWeight: FontWeight.w800,
                       ),
@@ -968,7 +1543,7 @@ class _DetailRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        Icon(icon, color: AppColors.teal, size: 21),
+        Icon(icon, color: _PatientPalette.blue, size: 21),
         const SizedBox(width: 13),
         Expanded(
           child: Text(
@@ -995,31 +1570,6 @@ class _DetailRow extends StatelessWidget {
   }
 }
 
-class _StatusPill extends StatelessWidget {
-  final String label;
-
-  const _StatusPill(this.label);
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-      decoration: BoxDecoration(
-        color: const Color(0xFF35475B),
-        borderRadius: BorderRadius.circular(30),
-      ),
-      child: Text(
-        label,
-        style: const TextStyle(
-          color: Color(0xFFDCE6ED),
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-}
-
 class _WhiteCard extends StatelessWidget {
   final Widget child;
 
@@ -1032,7 +1582,7 @@ class _WhiteCard extends StatelessWidget {
       padding: const EdgeInsets.all(23),
       decoration: BoxDecoration(
         color: AppColors.white,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(28),
         border: Border.all(color: AppColors.border),
       ),
       child: child,
@@ -1059,10 +1609,10 @@ class _EmptyState extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(17),
             decoration: const BoxDecoration(
-              color: AppColors.tealLight,
+              color: _PatientPalette.mist,
               shape: BoxShape.circle,
             ),
-            child: Icon(icon, color: AppColors.teal, size: 27),
+            child: Icon(icon, color: _PatientPalette.blue, size: 27),
           ),
           const SizedBox(height: 15),
           Text(
@@ -1100,7 +1650,7 @@ class _Eyebrow extends StatelessWidget {
     return Text(
       text,
       style: const TextStyle(
-        color: AppColors.teal,
+        color: _PatientPalette.blue,
         fontSize: 11,
         fontWeight: FontWeight.w800,
         letterSpacing: 1.6,
@@ -1151,4 +1701,65 @@ class _PageHeading extends StatelessWidget {
       ],
     );
   }
+}
+
+// Decorative background only; does not represent sensor readings.
+class _DashboardBackgroundPainter extends CustomPainter {
+  const _DashboardBackgroundPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    if (w <= 0 || h <= 0) return;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    final line = Paint()
+      ..color = const Color(0x16496F94)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1;
+    for (var i = 0; i < 13; i++) {
+      final d = i * 11.0;
+      final path = Path()
+        ..moveTo(w * .35, h + d)
+        ..cubicTo(
+          w * .68,
+          h * .68 + d,
+          w * .45,
+          h * .48 + d,
+          w + 30,
+          h * .29 + d,
+        );
+      canvas.drawPath(path, line);
+    }
+    final word = TextPainter(
+      text: TextSpan(
+        style: TextStyle(
+          color: const Color(0x10496F94),
+          fontSize: (w * .20).clamp(48.0, 160.0).toDouble(),
+          fontWeight: FontWeight.w800,
+          letterSpacing: 5,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    canvas.save();
+    canvas.translate(w * .94, h * .94);
+    canvas.rotate(-1.57079632679);
+    word.paint(canvas, Offset(0, -word.height));
+    canvas.restore();
+    final motif = Paint()
+      ..color = const Color(0x12496F94)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+    for (var i = 0; i < 5; i++) {
+      canvas.drawCircle(Offset(w * .94, h * .18), 28.0 + i * 15, motif);
+    }
+    canvas.restore();
+    word.dispose();
+  }
+
+  @override
+  bool shouldRepaint(covariant _DashboardBackgroundPainter oldDelegate) =>
+      false;
 }

@@ -5,7 +5,9 @@ import '../models/app_user.dart';
 import '../services/auth_service.dart';
 import '../services/user_service.dart';
 import '../theme/app_theme.dart';
-import '../widgets/gait_brand_panel.dart';
+import '../widgets/auth_page_frame.dart';
+
+const _authBlue = Color(0xFF496F94);
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -143,231 +145,36 @@ class _SignupScreenState extends State<SignupScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final desktop = MediaQuery.sizeOf(context).width >= 900;
+  Widget build(BuildContext context) => AuthPageFrame(child: _signupContent());
 
-    return Scaffold(
-      backgroundColor: desktop ? AppColors.background : AppColors.midnight,
-      resizeToAvoidBottomInset: true,
-      body: desktop ? SafeArea(child: _desktopLayout()) : _mobileLayout(),
-    );
-  }
-
-  // -----------------------------------------------
-  // DESKTOP
-  // -----------------------------------------------
-
-  Widget _desktopLayout() {
-    return Padding(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1200),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Expanded(flex: 11, child: GaitBrandPanel()),
-              const SizedBox(width: 48),
-              Expanded(
-                flex: 10,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 440),
-                    child: SingleChildScrollView(
-                      child: _signupContent(mobile: false),
-                    ),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  // -----------------------------------------------
-  // MOBILE
-  // -----------------------------------------------
-
-  Widget _mobileLayout() {
-    return ColoredBox(
-      color: AppColors.midnight,
-      child: SizedBox.expand(
-        child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final shortScreen = constraints.maxHeight < 680;
-
-              return SingleChildScrollView(
-                physics: const ClampingScrollPhysics(),
-                padding: EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: shortScreen ? 12 : 22,
-                ),
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 440),
-                    child: _signupContent(mobile: true, compact: shortScreen),
-                  ),
-                ),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-  }
-
-  // -----------------------------------------------
-  // PAGE CONTENT
-  // -----------------------------------------------
-
-  Widget _signupContent({required bool mobile, bool compact = false}) {
+  Widget _signupContent() {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (mobile) ...[
-          _mobileBrand(),
-          SizedBox(height: compact ? 14 : 28),
-          Text(
-            _step == 0 ? 'Join GaitSense.' : 'Secure your account.',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: compact ? 25 : 31,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.7,
-            ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            _step == 0
-                ? 'Your journey to better movement insights.'
-                : 'One final step to get started.',
-            style: const TextStyle(color: Color(0xFFBAC8D1), fontSize: 13),
-          ),
-          SizedBox(height: compact ? 14 : 24),
+        Text(_step == 0 ? 'Create your account' : 'Secure your account', textAlign: TextAlign.center, style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: AppColors.midnight)),
+        const SizedBox(height: 8),
+        const Text('Join GaitSense', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary)),
+        const SizedBox(height: 24),
+        _progressHeader(),
+        const SizedBox(height: 20),
+        if (_step == 0) _personalDetails() else _accountSecurity(),
+        const SizedBox(height: 20),
+        if (_step == 0)
+          FilledButton(onPressed: _nextStep, child: const Text('Continue'))
+        else ...[
+          FilledButton(onPressed: _loading ? null : _register, child: _loading ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)) : const Text('Create Account')),
+          TextButton.icon(onPressed: _loading ? null : _previousStep, icon: const Icon(Icons.arrow_back_rounded, size: 17), label: const Text('Back to details')),
         ],
-
-        Container(
-          padding: EdgeInsets.all(mobile ? (compact ? 18 : 22) : 0),
-          decoration: mobile
-              ? BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(24),
-                )
-              : null,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _progressHeader(),
-              SizedBox(height: compact ? 16 : 24),
-
-              if (_step == 0) _personalDetails() else _accountSecurity(),
-
-              SizedBox(height: compact ? 14 : 22),
-
-              if (_step == 0)
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.teal,
-                  ),
-                  onPressed: _nextStep,
-                  child: const Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text('Continue'),
-                      SizedBox(width: 8),
-                      Icon(Icons.arrow_forward_rounded, size: 18),
-                    ],
-                  ),
-                )
-              else ...[
-                FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.teal,
-                  ),
-                  onPressed: _loading ? null : _register,
-                  child: _loading
-                      ? const SizedBox(
-                          width: 22,
-                          height: 22,
-                          child: CircularProgressIndicator(
-                            color: Colors.white,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : const Text('Create Account'),
-                ),
-                const SizedBox(height: 6),
-                TextButton.icon(
-                  onPressed: _loading ? null : _previousStep,
-                  icon: const Icon(Icons.arrow_back_rounded, size: 17),
-                  label: const Text('Back to details'),
-                ),
-              ],
-
-              if (_step == 0) ...[
-                const SizedBox(height: 8),
-                Wrap(
-                  alignment: WrapAlignment.center,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    const Text(
-                      'Already have an account?',
-                      style: TextStyle(
-                        color: AppColors.textSecondary,
-                        fontSize: 13,
-                      ),
-                    ),
-                    TextButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      child: const Text('Sign in'),
-                    ),
-                  ],
-                ),
-              ],
-            ],
-          ),
-        ),
+        if (_step == 0) ...[
+          const SizedBox(height: 16),
+          const Text('Already have an account?', textAlign: TextAlign.center, style: TextStyle(color: AppColors.textSecondary)),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Sign in')),
+        ],
       ],
     );
   }
-
-  Widget _mobileBrand() {
-    return Row(
-      children: [
-        Container(
-          height: 40,
-          width: 40,
-          decoration: BoxDecoration(
-            color: const Color(0xFF243F4A),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: const Icon(
-            Icons.multiline_chart_rounded,
-            color: Color(0xFF80D5CF),
-          ),
-        ),
-        const SizedBox(width: 12),
-        const Text(
-          'GaitSense',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 23,
-            fontWeight: FontWeight.w700,
-          ),
-        ),
-      ],
-    );
-  }
-
-  // -----------------------------------------------
-  // STEP INDICATOR
-  // -----------------------------------------------
 
   Widget _progressHeader() {
     return Column(
@@ -389,7 +196,7 @@ class _SignupScreenState extends State<SignupScreen> {
               style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: AppColors.teal,
+                color: _authBlue,
               ),
             ),
           ],
@@ -410,7 +217,7 @@ class _SignupScreenState extends State<SignupScreen> {
     return Container(
       height: 5,
       decoration: BoxDecoration(
-        color: active ? AppColors.teal : AppColors.border,
+        color: active ? _authBlue : AppColors.border,
         borderRadius: BorderRadius.circular(20),
       ),
     );
@@ -581,7 +388,7 @@ class _SignupScreenState extends State<SignupScreen> {
           const Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.lock_outline_rounded, color: AppColors.teal, size: 17),
+              Icon(Icons.lock_outline_rounded, color: _authBlue, size: 17),
               SizedBox(width: 8),
               Expanded(
                 child: Text(
