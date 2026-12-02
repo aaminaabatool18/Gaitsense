@@ -80,6 +80,7 @@ class _MyDoctorScreenState extends State<MyDoctorScreen> {
       if (!mounted) return;
       setState(() {
         _doctors = [];
+        _directoryFuture = null;
         _hasSearched = false;
         _error = null;
         _searchController.clear();
@@ -257,6 +258,40 @@ class _MyDoctorScreenState extends State<MyDoctorScreen> {
     );
   }
 
+  Future<List<Map<String, dynamic>>>? _directoryFuture;
+
+  Widget _availableDoctors() {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _directoryFuture ??= _service.listAvailableDoctors(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(child: CircularProgressIndicator(color: _DoctorPalette.blue));
+        }
+        if (snapshot.hasError) {
+          return _card(Column(children: [
+            const Text('Unable to load available doctors.'),
+            TextButton(onPressed: () => setState(() => _directoryFuture = null), child: const Text('Retry')),
+          ]));
+        }
+        final doctors = snapshot.data ?? [];
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            const Expanded(child: Text('Available doctors', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800, color: _DoctorPalette.ink))),
+            IconButton(tooltip: 'Refresh directory', onPressed: _busy ? null : () => setState(() => _directoryFuture = null), icon: const Icon(Icons.refresh, color: _DoctorPalette.blue)),
+          ]),
+          const SizedBox(height: 8),
+          Text('Showing ${doctors.length} active doctor(s), up to 20. Search to find a specific doctor.', style: const TextStyle(color: _DoctorPalette.muted, fontSize: 12)),
+          const SizedBox(height: 12),
+          if (doctors.isEmpty) _card(const Text('No active doctors available.')),
+          for (final doctor in doctors) ...[
+            _doctorCard(doctor),
+            const SizedBox(height: 12),
+          ],
+        ]);
+      },
+    );
+  }
+
   bool _hasSearched = false;
   String? _error;
 
@@ -270,6 +305,16 @@ class _MyDoctorScreenState extends State<MyDoctorScreen> {
     if (_loading) return;
 
     final query = _searchController.text.trim();
+
+    if (query.isEmpty) {
+      setState(() {
+        _hasSearched = false;
+        _error = null;
+        _doctors = [];
+        _directoryFuture = null;
+      });
+      return;
+    }
 
     if (query.length < 2) {
       setState(() {
@@ -589,6 +634,14 @@ class _MyDoctorScreenState extends State<MyDoctorScreen> {
                   onSubmitted: (_) => _searchDoctors(),
                   decoration: InputDecoration(
                     hintText: 'Name or Doctor ID',
+                    suffixIcon: IconButton(
+                      tooltip: 'Show all available doctors',
+                      onPressed: _loading || _busy ? null : () {
+                        _searchController.clear();
+                        _searchDoctors();
+                      },
+                      icon: const Icon(Icons.clear),
+                    ),
                     prefixIcon: const Icon(
                       Icons.search_rounded,
                       color: _DoctorPalette.blue,
@@ -655,6 +708,8 @@ class _MyDoctorScreenState extends State<MyDoctorScreen> {
                 ],
               ),
             )
+          else if (!_hasSearched)
+            _availableDoctors()
           else if (_doctors.isNotEmpty) ...[
             Text(
               '${_doctors.length} matching doctor(s)',

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter/foundation.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
@@ -13,11 +14,11 @@ class AdminDashboardScreen extends StatefulWidget {
 }
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
-  static const midnight = Color(0xFF1B2535);
-  static const teal = Color(0xFF238B8D);
-  static const background = Color(0xFFF5F8F9);
+  static const midnight = Color(0xFF253440);
+  static const teal = Color(0xFF496F94);
+  static const background = Color(0xFFF5F1EB);
   static const secondary = Color(0xFF647581);
-  static const border = Color(0xFFE2E7EF);
+  static const border = Color(0xFFE4E1DB);
 
   final AdminService _service = AdminService();
   final TextEditingController _searchController = TextEditingController();
@@ -85,7 +86,12 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   Widget _sidebar() {
     return Container(
       width: 245,
-      color: midnight,
+      margin: const EdgeInsets.fromLTRB(14, 14, 0, 14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFFDFA),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: border),
+      ),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -96,16 +102,16 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 children: [
                   Icon(
                     Icons.monitor_heart_outlined,
-                    color: Color(0xFF70D4CE),
+                    color: Color(0xFF496F94),
                     size: 32,
                   ),
                   SizedBox(width: 10),
                   Text(
                     'GaitSense',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: midnight,
                       fontSize: 23,
-                      fontWeight: FontWeight.bold,
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
                 ],
@@ -116,7 +122,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
               child: Text(
                 'ADMINISTRATION',
                 style: TextStyle(
-                  color: Colors.white54,
+                  color: secondary,
                   fontSize: 11,
                   letterSpacing: 2,
                 ),
@@ -132,20 +138,22 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 6),
                     child: Material(
-                      color: selected ? teal : Colors.transparent,
-                      borderRadius: BorderRadius.circular(10),
+                      color: selected
+                          ? const Color(0xFFE4ECF3)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(14),
                       child: ListTile(
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
+                          borderRadius: BorderRadius.circular(14),
                         ),
                         leading: Icon(
                           _icons[index],
-                          color: selected ? Colors.white : Colors.white70,
+                          color: selected ? teal : secondary,
                         ),
                         title: Text(
                           _labels[index],
                           style: TextStyle(
-                            color: selected ? Colors.white : Colors.white70,
+                            color: selected ? teal : secondary,
                             fontWeight: selected
                                 ? FontWeight.w600
                                 : FontWeight.normal,
@@ -158,30 +166,24 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 },
               ),
             ),
-            const Divider(color: Colors.white12),
+            const Divider(color: border),
             const ListTile(
               leading: CircleAvatar(
-                backgroundColor: teal,
+                backgroundColor: const Color(0xFFE4ECF3),
                 child: Icon(
                   Icons.admin_panel_settings_outlined,
-                  color: Colors.white,
+                  color: midnight,
                 ),
               ),
-              title: Text(
-                'Administrator',
-                style: TextStyle(color: Colors.white),
-              ),
+              title: Text('Administrator', style: TextStyle(color: midnight)),
               subtitle: Text(
                 'System administration',
-                style: TextStyle(color: Colors.white54, fontSize: 11),
+                style: TextStyle(color: secondary, fontSize: 11),
               ),
             ),
             ListTile(
-              leading: const Icon(Icons.logout, color: Colors.white70),
-              title: const Text(
-                'Sign Out',
-                style: TextStyle(color: Colors.white70),
-              ),
+              leading: const Icon(Icons.logout, color: secondary),
+              title: const Text('Sign Out', style: TextStyle(color: secondary)),
               onTap: _signOut,
             ),
             const SizedBox(height: 12),
@@ -195,10 +197,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     return Container(
       height: 72,
       padding: const EdgeInsets.symmetric(horizontal: 28),
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        border: Border(bottom: BorderSide(color: border)),
-      ),
+      decoration: const BoxDecoration(color: Colors.transparent),
       child: Row(
         children: [
           Expanded(
@@ -224,8 +223,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       width: double.infinity,
       padding: const EdgeInsets.all(22),
       decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
+        color: const Color(0xFFFFFDFA),
+        borderRadius: BorderRadius.circular(28),
         border: Border.all(color: border),
       ),
       child: child,
@@ -240,7 +239,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           title,
           style: const TextStyle(
             fontSize: 28,
-            fontWeight: FontWeight.bold,
+            fontWeight: FontWeight.w800,
             color: midnight,
           ),
         ),
@@ -258,8 +257,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           Container(
             padding: const EdgeInsets.all(11),
             decoration: BoxDecoration(
-              color: const Color(0xFFD9F0EF),
-              borderRadius: BorderRadius.circular(10),
+              color: const Color(0xFFE4ECF3),
+              borderRadius: BorderRadius.circular(14),
             ),
             child: Icon(icon, color: teal, size: 23),
           ),
@@ -268,7 +267,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             '$count',
             style: const TextStyle(
               fontSize: 32,
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w800,
               color: midnight,
             ),
           ),
@@ -398,7 +397,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             child: Row(
               children: [
                 CircleAvatar(
-                  backgroundColor: const Color(0xFFD9F0EF),
+                  backgroundColor: const Color(0xFFE4ECF3),
                   foregroundColor: teal,
                   child: Text(initial),
                 ),
@@ -515,7 +514,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             _selectedIndex == 0 ? 'Registered Users' : _labels[_selectedIndex],
             style: const TextStyle(
               fontSize: 20,
-              fontWeight: FontWeight.bold,
+              fontWeight: FontWeight.w800,
               color: midnight,
             ),
           ),
@@ -547,7 +546,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 filled: true,
                 fillColor: background,
                 border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
+                  borderRadius: BorderRadius.circular(14),
                   borderSide: BorderSide.none,
                 ),
               ),
@@ -595,7 +594,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 'Account Information',
                 style: TextStyle(
                   fontSize: 20,
-                  fontWeight: FontWeight.bold,
+                  fontWeight: FontWeight.w800,
                   color: midnight,
                 ),
               ),
@@ -649,6 +648,90 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 
+  Widget _overviewHero() {
+    return Container(
+      width: double.infinity,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [Color(0xFFF7F4EE), Color(0xFFDCE8F3)],
+        ),
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: border),
+      ),
+      child: Stack(
+        children: [
+          const Positioned(
+            right: 20,
+            top: 8,
+            child: Text(
+              'ADMIN',
+              style: TextStyle(
+                fontSize: 65,
+                fontWeight: FontWeight.w800,
+                color: Color(0x15496F94),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(26),
+            child: Row(
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'PLATFORM ADMINISTRATION',
+                        style: TextStyle(
+                          color: teal,
+                          fontSize: 11,
+                          letterSpacing: 1.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      SizedBox(height: 12),
+                      Text(
+                        'Your care network at a glance.',
+                        style: TextStyle(
+                          color: midnight,
+                          fontSize: 25,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      SizedBox(height: 8),
+                      Text(
+                        'Review registered profiles across GaitSense.',
+                        style: TextStyle(color: secondary),
+                      ),
+                      SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Icon(Icons.lock_outline, size: 17, color: teal),
+                          SizedBox(width: 8),
+                          Text(
+                            'Read-only access',
+                            style: TextStyle(color: teal),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 16),
+                const Icon(
+                  Icons.admin_panel_settings_outlined,
+                  size: 64,
+                  color: teal,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _page(List<Map<String, dynamic>> users) {
     if (_selectedIndex == 5) {
       return _settings();
@@ -665,6 +748,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         ),
         const SizedBox(height: 26),
         if (_selectedIndex == 0) ...[
+          _overviewHero(),
+          const SizedBox(height: 22),
           _statistics(users),
           const SizedBox(height: 26),
         ],
@@ -730,7 +815,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 24,
-                  fontWeight: FontWeight.bold,
+                  fontWeight: FontWeight.w800,
                   color: midnight,
                 ),
               ),
@@ -758,6 +843,26 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    return Theme(
+      data: Theme.of(context).copyWith(
+        textTheme: GoogleFonts.plusJakartaSansTextTheme(
+          Theme.of(context).textTheme,
+        ),
+        colorScheme: Theme.of(
+          context,
+        ).colorScheme.copyWith(primary: teal, secondary: teal),
+        filledButtonTheme: FilledButtonThemeData(
+          style: FilledButton.styleFrom(
+            backgroundColor: teal,
+            foregroundColor: Colors.white,
+          ),
+        ),
+      ),
+      child: _buildPortal(),
+    );
+  }
+
+  Widget _buildPortal() {
     if (!kIsWeb) {
       return _desktopRequired();
     }
@@ -770,28 +875,41 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
         return Scaffold(
           backgroundColor: background,
-          body: Row(
-            children: [
-              _sidebar(),
-              Expanded(
-                child: Column(
-                  children: [
-                    _topBar(),
-                    Expanded(
-                      child: SingleChildScrollView(
-                        padding: const EdgeInsets.all(30),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 1500),
-                            child: _content(),
+          body: Container(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  Color(0xFFFFFCF7),
+                  Color(0xFFF0E9E0),
+                  Color(0xFFE4ECF3),
+                ],
+              ),
+            ),
+            child: Row(
+              children: [
+                _sidebar(),
+                Expanded(
+                  child: Column(
+                    children: [
+                      _topBar(),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(30),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 1500),
+                              child: _content(),
+                            ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         );
       },
