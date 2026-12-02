@@ -3,9 +3,21 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import '../theme/app_theme.dart';
+import 'package:google_fonts/google_fonts.dart';
+
 import '../services/doctor_link_service.dart';
 import '../services/device_service.dart';
+
+class _DoctorColors {
+  static const midnight = Color(0xFF253440);
+  static const teal = Color(0xFF496F94);
+  static const tealLight = Color(0xFFE4ECF3);
+  static const background = Color(0xFFF5F1EB);
+  static const white = Color(0xFFFFFDFA);
+  static const border = Color(0xFFE4E1DB);
+  static const textSecondary = Color(0xFF647581);
+  static const error = Color(0xFFB42318);
+}
 
 class DoctorDashboardScreen extends StatefulWidget {
   const DoctorDashboardScreen({super.key});
@@ -110,9 +122,20 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
                 ),
               );
             }
-            return Scaffold(
-              backgroundColor: AppColors.background,
-              body: Row(
+            return Theme(
+              data: Theme.of(context).copyWith(
+                textTheme: GoogleFonts.plusJakartaSansTextTheme(Theme.of(context).textTheme),
+                colorScheme: Theme.of(context).colorScheme.copyWith(primary: _DoctorColors.teal, onPrimary: Colors.white, surface: _DoctorColors.white),
+                filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(backgroundColor: _DoctorColors.teal, foregroundColor: Colors.white, shape: const StadiumBorder())),
+                inputDecorationTheme: InputDecorationTheme(filled: true, fillColor: _DoctorColors.white, border: OutlineInputBorder(borderRadius: BorderRadius.circular(18), borderSide: const BorderSide(color: _DoctorColors.border))),
+              ),
+              child: Scaffold(
+              backgroundColor: _DoctorColors.background,
+              body: Container(
+                decoration: const BoxDecoration(gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFFFFCF7), Color(0xFFF0E9E0), Color(0xFFE4ECF3)])),
+                child: CustomPaint(
+                painter: const _DoctorBackgroundPainter(),
+                child: Row(
                 children: [
                   _DesktopSidebar(
                     selectedIndex: _index,
@@ -131,8 +154,8 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
                         ),
                         Expanded(
                           child: SingleChildScrollView(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: 36,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 28,
                               vertical: 30,
                             ),
                             child: Center(
@@ -149,6 +172,9 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
                     ),
                   ),
                 ],
+              ),
+              ),
+              ),
               ),
             );
           },
@@ -178,7 +204,7 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
                   else if (snapshot.hasError || data == null) ...[
                     const Text(
                       'Could not load your profile.',
-                      style: TextStyle(color: AppColors.error),
+                      style: TextStyle(color: _DoctorColors.error),
                     ),
                     TextButton(
                       onPressed: () =>
@@ -270,7 +296,7 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
                         'PATIENT DIRECTORY',
                         style: TextStyle(
                           fontWeight: FontWeight.w700,
-                          color: AppColors.textSecondary,
+                          color: _DoctorColors.textSecondary,
                         ),
                       ),
                       const Divider(height: 28),
@@ -292,10 +318,10 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
                       )) ...[
                         ListTile(
                           leading: const CircleAvatar(
-                            backgroundColor: AppColors.tealLight,
+                            backgroundColor: _DoctorColors.tealLight,
                             child: Icon(
                               Icons.person_outline,
-                              color: AppColors.teal,
+                              color: _DoctorColors.teal,
                             ),
                           ),
                           title: Text(_name(d.data())),
@@ -314,7 +340,7 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
               ],
             );
           }
-          if (_index == 2)
+          if (_index == 2) {
             return _section(
               'Connection requests',
               'Review incoming patient requests.',
@@ -333,10 +359,10 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
                     child: Row(
                       children: [
                         const CircleAvatar(
-                          backgroundColor: AppColors.tealLight,
+                          backgroundColor: _DoctorColors.tealLight,
                           child: Icon(
                             Icons.person_outline,
-                            color: AppColors.teal,
+                            color: _DoctorColors.teal,
                           ),
                         ),
                         const SizedBox(width: 16),
@@ -378,7 +404,8 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
                 ],
               ],
             );
-          if (_index == 3)
+          }
+          if (_index == 3) {
             return _section(
               'Review queue',
               'Patient records awaiting clinical review.',
@@ -388,15 +415,18 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
                     icon: Icons.fact_check_outlined,
                     title: 'Review queue not available yet',
                     description:
-                        'Session review will be enabled after patient monitoring integration.',
+                        'Session review will be enabled when session recording and review services are implemented.',
                   ),
                 ),
               ],
             );
+          }
           return _section(
             'Welcome back, $name',
             'Your clinical workspace at a glance.',
             [
+              _DoctorHero(onOpen: () => _select(1)),
+              const SizedBox(height: 20),
               Row(
                 children: [
                   Expanded(
@@ -435,7 +465,7 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
                       ListTile(
                         leading: const Icon(
                           Icons.person_add_alt_1_outlined,
-                          color: AppColors.teal,
+                          color: _DoctorColors.teal,
                         ),
                         title: Text(_name(d.data())),
                         subtitle: const Text('New connection request'),
@@ -550,7 +580,7 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
           children: [
             const Row(
               children: [
-                Icon(Icons.verified_user_outlined, color: AppColors.teal),
+                Icon(Icons.verified_user_outlined, color: _DoctorColors.teal),
                 SizedBox(width: 10),
                 Text(
                   'Connection accepted',
@@ -597,13 +627,13 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
             style: const TextStyle(
               fontSize: 28,
               fontWeight: FontWeight.w800,
-              color: AppColors.midnight,
+              color: _DoctorColors.midnight,
             ),
           ),
           const SizedBox(height: 8),
           Text(
             subtitle,
-            style: const TextStyle(color: AppColors.textSecondary),
+            style: const TextStyle(color: _DoctorColors.textSecondary),
           ),
           const SizedBox(height: 24),
           ...children,
@@ -615,7 +645,7 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
       Expanded(
         child: Text(
           label,
-          style: const TextStyle(color: AppColors.textSecondary),
+          style: const TextStyle(color: _DoctorColors.textSecondary),
         ),
       ),
       Flexible(
@@ -623,7 +653,7 @@ class _DoctorDashboardScreenState extends State<DoctorDashboardScreen> {
           value,
           textAlign: TextAlign.end,
           style: const TextStyle(
-            color: AppColors.midnight,
+            color: _DoctorColors.midnight,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -640,9 +670,10 @@ class _DoctorCard extends StatelessWidget {
     width: double.infinity,
     padding: const EdgeInsets.all(23),
     decoration: BoxDecoration(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: AppColors.border),
+      color: _DoctorColors.white,
+      borderRadius: BorderRadius.circular(26),
+      border: Border.all(color: _DoctorColors.border),
+      boxShadow: const [BoxShadow(color: Color(0x0923445F), blurRadius: 18, offset: Offset(0, 6))],
     ),
     child: child,
   );
@@ -663,10 +694,10 @@ class _DoctorMetric extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(13),
           decoration: BoxDecoration(
-            color: AppColors.tealLight,
+            color: _DoctorColors.tealLight,
             borderRadius: BorderRadius.circular(13),
           ),
-          child: Icon(icon, color: AppColors.teal),
+          child: Icon(icon, color: _DoctorColors.teal),
         ),
         const SizedBox(width: 16),
         Expanded(
@@ -678,12 +709,12 @@ class _DoctorMetric extends StatelessWidget {
                 style: const TextStyle(
                   fontSize: 29,
                   fontWeight: FontWeight.w800,
-                  color: AppColors.midnight,
+                  color: _DoctorColors.midnight,
                 ),
               ),
               Text(
                 label,
-                style: const TextStyle(color: AppColors.textSecondary),
+                style: const TextStyle(color: _DoctorColors.textSecondary),
               ),
             ],
           ),
@@ -710,17 +741,17 @@ class _DoctorEmpty extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(17),
             decoration: const BoxDecoration(
-              color: AppColors.tealLight,
+              color: _DoctorColors.tealLight,
               shape: BoxShape.circle,
             ),
-            child: Icon(icon, color: AppColors.teal, size: 27),
+            child: Icon(icon, color: _DoctorColors.teal, size: 27),
           ),
           const SizedBox(height: 15),
           Text(
             title,
             textAlign: TextAlign.center,
             style: const TextStyle(
-              color: AppColors.midnight,
+              color: _DoctorColors.midnight,
               fontWeight: FontWeight.w700,
               fontSize: 16,
             ),
@@ -729,7 +760,7 @@ class _DoctorEmpty extends StatelessWidget {
           Text(
             description,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: AppColors.textSecondary, height: 1.5),
+            style: const TextStyle(color: _DoctorColors.textSecondary, height: 1.5),
           ),
         ],
       ),
@@ -770,27 +801,28 @@ class _DesktopSidebar extends StatelessWidget {
     ];
 
     return Container(
-      width: 260,
-      color: AppColors.midnight,
+      width: 252,
+      margin: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: _DoctorColors.white, borderRadius: BorderRadius.circular(28), border: Border.all(color: _DoctorColors.border)),
       child: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Padding(
-              padding: EdgeInsets.fromLTRB(24, 30, 20, 38),
+              padding: EdgeInsets.fromLTRB(20, 22, 16, 24),
               child: Row(
                 children: [
                   Icon(
                     Icons.monitor_heart_outlined,
-                    color: Color(0xFF7BD6D0),
+                    color: _DoctorColors.teal,
                     size: 30,
                   ),
                   SizedBox(width: 11),
                   Text(
                     'GaitSense',
                     style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 23,
+                      color: _DoctorColors.midnight,
+                      fontSize: 21,
                       fontWeight: FontWeight.w800,
                     ),
                   ),
@@ -802,7 +834,7 @@ class _DesktopSidebar extends StatelessWidget {
               child: Text(
                 'DOCTOR WORKSPACE',
                 style: TextStyle(
-                  color: Color(0xFF91A4B7),
+                  color: _DoctorColors.textSecondary,
                   fontSize: 10,
                   letterSpacing: 1.7,
                   fontWeight: FontWeight.w700,
@@ -820,7 +852,7 @@ class _DesktopSidebar extends StatelessWidget {
                 ),
                 child: Material(
                   color: selected
-                      ? const Color(0xFF35475B)
+                      ? _DoctorColors.tealLight
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(12),
                   child: InkWell(
@@ -828,8 +860,8 @@ class _DesktopSidebar extends StatelessWidget {
                     onTap: () => onSelect(index),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 15,
-                        vertical: 14,
+                        horizontal: 12,
+                        vertical: 10,
                       ),
                       child: Row(
                         children: [
@@ -837,21 +869,21 @@ class _DesktopSidebar extends StatelessWidget {
                             icons[index],
                             size: 21,
                             color: selected
-                                ? const Color(0xFF7BD6D0)
-                                : const Color(0xFFB8C5D1),
+                                ? _DoctorColors.teal
+                                : _DoctorColors.textSecondary,
                           ),
-                          const SizedBox(width: 14),
-                          Text(
+                          const SizedBox(width: 9),
+                          Expanded(child: Text(
                             labels[index],
                             style: TextStyle(
                               fontWeight: selected
                                   ? FontWeight.w700
                                   : FontWeight.w500,
                               color: selected
-                                  ? Colors.white
-                                  : const Color(0xFFB8C5D1),
+                                  ? _DoctorColors.midnight
+                                  : _DoctorColors.textSecondary,
                             ),
-                          ),
+                          )),
                         ],
                       ),
                     ),
@@ -860,18 +892,18 @@ class _DesktopSidebar extends StatelessWidget {
               );
             }),
             const Spacer(),
-            const Divider(color: Color(0xFF35475B)),
+            const Divider(color: _DoctorColors.tealLight),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 15, 20, 8),
               child: Row(
                 children: [
                   CircleAvatar(
                     radius: 19,
-                    backgroundColor: const Color(0xFF35475B),
+                    backgroundColor: _DoctorColors.tealLight,
                     child: Text(
                       name.isNotEmpty ? name[0].toUpperCase() : 'D',
                       style: const TextStyle(
-                        color: Color(0xFF7BD6D0),
+                        color: _DoctorColors.teal,
                         fontWeight: FontWeight.w700,
                       ),
                     ),
@@ -886,7 +918,7 @@ class _DesktopSidebar extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Colors.white,
+                            color: _DoctorColors.midnight,
                             fontWeight: FontWeight.w600,
                           ),
                         ),
@@ -895,7 +927,7 @@ class _DesktopSidebar extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Color(0xFF91A4B7),
+                            color: _DoctorColors.textSecondary,
                             fontSize: 11,
                           ),
                         ),
@@ -906,13 +938,13 @@ class _DesktopSidebar extends StatelessWidget {
               ),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(15, 8, 15, 24),
+              padding: const EdgeInsets.fromLTRB(15, 4, 15, 12),
               child: TextButton.icon(
                 onPressed: onSignOut,
                 icon: const Icon(Icons.logout_rounded),
                 label: const Text('Sign out'),
                 style: TextButton.styleFrom(
-                  foregroundColor: const Color(0xFFD5DFE8),
+                  foregroundColor: _DoctorColors.teal,
                 ),
               ),
             ),
@@ -940,19 +972,19 @@ class _TopBar extends StatelessWidget {
       height: 70,
       padding: EdgeInsets.symmetric(horizontal: desktop ? 36 : 18),
       decoration: const BoxDecoration(
-        color: AppColors.white,
-        border: Border(bottom: BorderSide(color: AppColors.border)),
+        color: _DoctorColors.white,
+        border: Border(bottom: BorderSide(color: _DoctorColors.border)),
       ),
       child: Row(
         children: [
           if (!desktop) ...[
-            const Icon(Icons.monitor_heart_outlined, color: AppColors.teal),
+            const Icon(Icons.monitor_heart_outlined, color: _DoctorColors.teal),
             const SizedBox(width: 10),
           ],
           Text(
             desktop ? title : 'GaitSense',
             style: const TextStyle(
-              color: AppColors.midnight,
+              color: _DoctorColors.midnight,
               fontSize: 19,
               fontWeight: FontWeight.w800,
             ),
@@ -968,7 +1000,7 @@ class _TopBar extends StatelessWidget {
             const Text(
               'DOCTOR PORTAL',
               style: TextStyle(
-                color: AppColors.textSecondary,
+                color: _DoctorColors.textSecondary,
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
                 letterSpacing: 1.5,
@@ -1110,9 +1142,10 @@ class _WearableMonitoringState extends State<_WearableMonitoring> {
                   const SizedBox(height: 12),
                   Text('Device: ${widget.deviceId}'),
                   Text(
-                    online ? 'Online' : 'Offline — last recorded readings',
+                    online ? '● Online' : 'Offline — last recorded readings',
                     style: TextStyle(
-                      color: online ? AppColors.teal : AppColors.textSecondary,
+                      color: online ? const Color(0xFF24765B) : _DoctorColors.textSecondary,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -1164,24 +1197,28 @@ class _WearableMonitoringState extends State<_WearableMonitoring> {
                   StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                     stream: _events,
                     builder: (context, events) {
-                      if (events.hasError)
+                      if (events.hasError) {
                         return const Text('Event history unavailable.');
-                      if (!events.hasData)
+                      }
+                      if (!events.hasData) {
                         return const LinearProgressIndicator();
-                      if (events.data!.metadata.isFromCache)
+                      }
+                      if (events.data!.metadata.isFromCache) {
                         return const Text(
                           'Waiting for server-confirmed events.',
                         );
+                      }
                       final docs = events.data!.docs;
-                      if (docs.isEmpty)
+                      if (docs.isEmpty) {
                         return const Text('No movement events recorded yet.');
+                      }
                       return Column(
                         children: [
                           for (final doc in docs)
                             ListTile(
                               leading: const Icon(
                                 Icons.monitor_heart_outlined,
-                                color: AppColors.teal,
+                                color: _DoctorColors.teal,
                               ),
                               title: Text(
                                 doc.data()['eventType'] == 'low_movement_cue'
@@ -1202,4 +1239,69 @@ class _WearableMonitoringState extends State<_WearableMonitoring> {
       },
     );
   }
+}
+
+class _DoctorHero extends StatelessWidget {
+  final VoidCallback onOpen;
+  const _DoctorHero({required this.onOpen});
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(28),
+      gradient: const LinearGradient(colors: [Color(0xFF23445F), Color(0xFF527CA0)]),
+    ),
+    child: Stack(children: [
+      const Positioned.fill(child: CustomPaint(painter: _DoctorPulsePainter())),
+      Padding(padding: const EdgeInsets.all(28), child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text('GAITSENSE  /  CLINICAL WORKSPACE', style: TextStyle(color: Color(0xFFDCE8F3), fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 18),
+          const Text('Connected care.\nClearer movement insights.', style: TextStyle(color: Colors.white, fontSize: 28, height: 1.2, fontWeight: FontWeight.w800)),
+          const SizedBox(height: 12),
+          const Text('Access accepted patient connections and wearable measurements.', style: TextStyle(color: Color(0xFFE4ECF3), height: 1.5)),
+          const SizedBox(height: 20),
+          FilledButton.icon(onPressed: onOpen, style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: _DoctorColors.midnight), icon: const Icon(Icons.people_outline), label: const Text('Open patient directory')),
+        ],
+      )),
+    ]),
+  );
+}
+
+class _DoctorPulsePainter extends CustomPainter {
+  const _DoctorPulsePainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = const Color(0x26FFFFFF)..style = PaintingStyle.stroke..strokeWidth = 1.5;
+    final x = size.width * .83;
+    final y = size.height * .52;
+    for (final radius in [65.0, 95.0, 125.0]) {
+      canvas.drawCircle(Offset(x, y), radius, paint);
+    }
+    final path = Path()..moveTo(x - 95, y)..lineTo(x - 35, y)..lineTo(x - 20, y - 20)..lineTo(x - 5, y + 35)..lineTo(x + 12, y - 45)..lineTo(x + 28, y)..lineTo(x + 95, y);
+    canvas.drawPath(path, paint);
+  }
+  @override
+  bool shouldRepaint(covariant _DoctorPulsePainter oldDelegate) => false;
+}
+
+class _DoctorBackgroundPainter extends CustomPainter {
+  const _DoctorBackgroundPainter();
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()..color = const Color(0x19496F94)..style = PaintingStyle.stroke..strokeWidth = 1.2;
+    for (var i = 0; i < 7; i++) {
+      final d = i * 22.0;
+      final path = Path()..moveTo(size.width * .46 + d, 0)
+        ..cubicTo(size.width * .92 + d, size.height * .18, size.width * .48 + d, size.height * .62, size.width + d, size.height * .88);
+      canvas.drawPath(path, paint);
+    }
+    for (var i = 0; i < 4; i++) {
+      canvas.drawCircle(Offset(size.width * .94, size.height * .08), 90.0 + i * 32, paint);
+    }
+  }
+  @override
+  bool shouldRepaint(covariant _DoctorBackgroundPainter oldDelegate) => false;
 }
