@@ -129,7 +129,6 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
             autofillHints: const [AutofillHints.email],
             onFieldSubmitted: (_) => _sendResetEmail(),
             decoration: const InputDecoration(
-              hintText: 'name@example.com',
               prefixIcon: Icon(Icons.mail_outline_rounded),
             ),
             validator: (value) {
