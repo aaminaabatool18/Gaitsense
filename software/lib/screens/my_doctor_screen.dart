@@ -129,7 +129,7 @@ class _MyDoctorScreenState extends State<MyDoctorScreen> {
                   const SizedBox(height: 8), Text(specialty, style: const TextStyle(color: _DoctorPalette.muted)),
                   const SizedBox(height: 12), Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6), decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)), child: Text(code, style: const TextStyle(fontSize: 11))),
                 ]))),
-                Expanded(child: Column(children: [Image.asset('assets/images/doctor_concept.png', height: 220, fit: BoxFit.contain, alignment: Alignment.bottomCenter, errorBuilder: (_, error, stack) => const Icon(Icons.medical_services_outlined, size: 100, color: _DoctorPalette.blue)), const Text('Illustrative portrait', style: TextStyle(fontSize: 10, color: _DoctorPalette.muted))])),
+                Expanded(child: Column(children: [Image.asset('assets/images/doctor_concept.png', height: 220, fit: BoxFit.contain, alignment: Alignment.bottomCenter, errorBuilder: (_, error, stack) => const Icon(Icons.medical_services_outlined, size: 100, color: _DoctorPalette.blue))])),
               ])),
             ]),
           ),

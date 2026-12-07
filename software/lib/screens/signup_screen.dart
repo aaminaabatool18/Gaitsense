@@ -264,7 +264,7 @@ class _SignupScreenState extends State<SignupScreen> {
             textInputAction: TextInputAction.next,
             autofillHints: const [AutofillHints.email],
             decoration: const InputDecoration(
-              hintText: 'name@example.com',
+              
               prefixIcon: Icon(Icons.mail_outline_rounded),
             ),
             validator: (value) {
